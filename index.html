@@ -145,9 +145,7 @@ const ADMIN_SHA = 'e4159519e5575f140825b63bd028ee69161849b4177ea3a92fb3f5caf9a0d
 let USER_EMAIL = '';
 const sha256 = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
-// Um endereço só: o login fica guardado por endereço, então o antigo leva para o atual.
-if (location.hostname === 'faturamento-avalia.vercel.app') location.replace('https://painel-avalia.vercel.app/' + location.search + location.hash);
-// (quando o endereço novo estiver no ar, os antigos passam a levar para https://financeiro.avaliarq.com.br)
+// Endereço do painel: https://gestao.avaliarq.com.br (GitHub Pages; a Vercel foi apagada em 04/12/2026).
 // Pede ao navegador para não apagar o login guardado quando faltar espaço.
 try { navigator.storage?.persist?.().catch(() => {}); } catch (e) {}
 
@@ -284,7 +282,7 @@ function irPara(m) {
 }
 // "Atualizar" recarrega a página inteira: assim uma aba aberta antes de uma mudança no painel pega a versão nova.
 function atualizar() { location.reload(); }
-const VERSAO_PAINEL = '20261204112912';
+const VERSAO_PAINEL = '20261204114313';
 // Ao voltar para a aba, se saiu versão nova do painel, recarrega sozinho.
 async function versaoNova() {
   try {
