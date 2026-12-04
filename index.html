@@ -282,7 +282,7 @@ function irPara(m) {
 }
 // "Atualizar" recarrega a página inteira: assim uma aba aberta antes de uma mudança no painel pega a versão nova.
 function atualizar() { location.reload(); }
-const VERSAO_PAINEL = '20261204121703';
+const VERSAO_PAINEL = '20261204121902';
 // Ao voltar para a aba, se saiu versão nova do painel, recarrega sozinho.
 async function versaoNova() {
   try {
@@ -2124,7 +2124,7 @@ function acoesMedicao(v) {
 async function aprovarMedicao(id, btn) {
   const v = ED.vmed.find(x => x.medicao_id === id);
   const aviso = ultimoDiaMes(v.competencia) >= hoje() ? `\n\nAtenção: ${mes(v.competencia)} ainda não terminou. Horas lançadas depois não entram, a não ser que você reabra.` : '';
-  if (!confirm(`Aprovar a medição de ${v.nome} (${mes(v.competencia)}): ${hrs(num(v.horas_normais) + num(v.horas_extras))}, ${brl(v.valor)}?\n\nIsso congela horas e valor e cria a conta a pagar.${aviso}`)) return;
+  if (!confirm(`Aprovar a medição de ${v.nome} (${mes(v.competencia)}): ${v.horas_efetivas != null ? `${hrs(v.horas_efetivas)} efetivas (Jibble: ${hrs(num(v.horas_normais) + num(v.horas_extras))})` : hrs(num(v.horas_normais) + num(v.horas_extras))}, ${brl(v.valor)}?\n\nIsso congela horas e valor e cria a conta a pagar.${aviso}`)) return;
   try { await rpcEq('painel_aprovar_medicao', {p_medicao: id}, btn); toast('Medição aprovada'); fechar(); await carregarEq(); }
   catch (e) { mostrarErro(erroAmigavel(e)); }
 }
