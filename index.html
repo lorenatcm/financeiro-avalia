@@ -282,7 +282,7 @@ function irPara(m) {
 }
 // "Atualizar" recarrega a página inteira: assim uma aba aberta antes de uma mudança no painel pega a versão nova.
 function atualizar() { location.reload(); }
-const VERSAO_PAINEL = '20261204121902';
+const VERSAO_PAINEL = '20261204175530';
 // Ao voltar para a aba, se saiu versão nova do painel, recarrega sozinho.
 async function versaoNova() {
   try {
@@ -1763,7 +1763,12 @@ function despEditarFixa(id) {
     <div class="row"><div class="f"><label>Fornecedor</label><input id="dffo" value="${esc(f.fornecedor || '')}" placeholder="opcional"></div><div class="f"><label>Observação</label><input id="dfo" value="${esc(f.observacao || '')}" placeholder="opcional"></div></div>
     <label class="sm" style="display:flex;gap:8px;cursor:pointer"><input type="checkbox" id="dfa" ${f.ativo ? 'checked' : ''}> Ligada (entra todo mês)</label>
     <div class="mute sm" style="margin-top:6px">Mudanças valem a partir do próximo mês; a conta deste mês você ajusta em "Este mês".</div>
-    </div><div class="ft"><button class="btn" onclick="fechar()">Voltar</button><button class="btn pri" id="ok">Gravar</button></div>`);
+    </div><div class="ft">${id ? '<button class="btn" id="dfx" style="margin-right:auto;color:#b42318">Excluir</button>' : ''}<button class="btn" onclick="fechar()">Voltar</button><button class="btn pri" id="ok">Gravar</button></div>`);
+  if (id) $('#dfx').onclick = async ev => {
+    if (!confirm(`Excluir "${f.descricao}" das despesas fixas de vez?\n\nAs contas dela ainda não pagas somem; as já pagas ficam no histórico. Não dá para desfazer.`)) return;
+    try { const r = await rpcEq('painel_desp_excluir_fixa', {p_fixa: id}, ev.target); fechar(); toast('Despesa fixa excluída'); await carregarDesp(); }
+    catch (e) { mostrarErro(erroAmigavel(e)); }
+  };
   $('#ok').onclick = async ev => {
     const raw = $('#dfv').value.trim(), v = raw ? parseValor(raw) : null, dia = $('#dfd').value.trim();
     if (!$('#dfn').value.trim()) return mostrarErro('Informe o nome.');
