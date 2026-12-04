@@ -282,7 +282,7 @@ function irPara(m) {
 }
 // "Atualizar" recarrega a página inteira: assim uma aba aberta antes de uma mudança no painel pega a versão nova.
 function atualizar() { location.reload(); }
-const VERSAO_PAINEL = '20261204114313';
+const VERSAO_PAINEL = '20261204121703';
 // Ao voltar para a aba, se saiu versão nova do painel, recarrega sozinho.
 async function versaoNova() {
   try {
@@ -1963,17 +1963,35 @@ function eqAbaMes() {
   const proj = {};
   for (const l of lanc) { const k = nomeProjeto(l); (proj[k] ||= {nome: k, sem: !l.contrato && l.categoria === 'projeto', tot: 0}); proj[k].tot += num(l.horas); }
   const P = Object.values(proj).sort((a, b) => (a.sem - b.sem) || b.tot - a.tot);
-  return `<div class="note">Horas de ${mes(ma)} vindas do Jibble. Confira e aprove; depois de aprovar, o pagamento aparece na aba Pagamentos para o seu ok.</div>
-    <table><thead><tr><th>Pessoa</th><th class="n">Horas</th><th class="n">Valor</th><th>Situação</th><th></th></tr></thead><tbody>
-    ${L.map(v => `<tr><td class="click" onclick="modalMedicao('${v.medicao_id}')">${esc(v.nome)}</td><td class="n">${hrs(num(v.horas_normais) + num(v.horas_extras))}</td>
+  const efTot = L.reduce((s, v) => s + (v.horas_efetivas != null ? num(v.horas_efetivas) : num(v.horas_normais) + num(v.horas_extras)), 0);
+  return `<div class="note">Horas de ${mes(ma)} vindas do Jibble. Se houver diferença, digite em <b>Horas efetivas</b> (ex.: 120h30) e aperte Enter: quem ganha por hora passa a receber pelas horas efetivas. Vazio = vale o Jibble. Depois aprove; o pagamento aparece na aba Pagamentos para o seu ok.</div>
+    <table><thead><tr><th>Pessoa</th><th class="n">Horas Jibble</th><th class="n">Horas efetivas</th><th class="n">Valor</th><th>Situação</th><th></th></tr></thead><tbody>
+    ${L.map(v => { const hj = num(v.horas_normais) + num(v.horas_extras), ab = v.status === 'aberta' || v.status === 'enviada';
+      const dif = v.horas_efetivas != null && Math.abs(num(v.horas_efetivas) - hj) >= 0.01;
+      return `<tr><td class="click" onclick="modalMedicao('${v.medicao_id}')">${esc(v.nome)}<div class="mute sm">${MODELO[Object.values(ED.pes).find(p => p.nome === v.nome)?.modelo] || ''}</div></td><td class="n">${hrs(hj)}</td>
+      <td class="n">${ab ? `<input class="hfx" style="width:84px;text-align:right" placeholder="${hrs(hj)}" value="${v.horas_efetivas != null ? hrs(v.horas_efetivas) : ''}" title="Horas efetivamente trabalhadas (vazio = vale o Jibble)" onkeydown="if(event.key==='Enter')this.blur()" onchange="eqHorasEf('${v.medicao_id}', this)">`
+        : (v.horas_efetivas != null ? hrs(v.horas_efetivas) : '<span class="mute">= Jibble</span>')}${dif ? `<div class="sm late">${num(v.horas_efetivas) > hj ? '+' : '−'}${hrs(Math.abs(num(v.horas_efetivas) - hj))}</div>` : ''}</td>
       <td class="n">${v.valor != null ? brl(v.valor) : '<span class="mute">sem valor</span>'}</td><td>${mchip(v.status)}</td>
-      <td class="n">${v.status === 'aberta' || v.status === 'enviada' ? `<button class="btn sm" onclick="aprovarMedicao('${v.medicao_id}', this)">Aprovar</button>` : ''}</td></tr>`).join('')}
-    <tr class="grp"><td>Total</td><td class="n">${hrs(tot('horas_normais') + tot('horas_extras'))}</td><td class="n">${brl(tot('valor'))}</td><td colspan="2"></td></tr>
+      <td class="n">${ab ? `<button class="btn sm" onclick="aprovarMedicao('${v.medicao_id}', this)">Aprovar</button>` : ''}</td></tr>`; }).join('')}
+    <tr class="grp"><td>Total</td><td class="n">${hrs(tot('horas_normais') + tot('horas_extras'))}</td><td class="n">${hrs(efTot)}</td><td class="n">${brl(tot('valor'))}</td><td colspan="2"></td></tr>
     </tbody></table>
     ${abertas.length > 1 ? `<div class="tools" style="margin-top:10px;justify-content:flex-end"><button class="btn pri" onclick="aprovarTodas('${ma}', this)">Aprovar todas (${abertas.length})</button></div>` : ''}
     <h4 style="margin:18px 0 6px">Horas por projeto</h4>
     ${P.length ? `<table><tbody>${P.map(r => `<tr><td class="sm">${r.sem ? `<span class="late">${esc(r.nome)}</span>` : esc(r.nome)}</td><td class="n">${hrs(r.tot)}</td></tr>`).join('')}</tbody></table>
       ${P.some(r => r.sem) ? '<div class="mute sm" style="margin-top:6px">"Sem projeto ligado": a equipe escreve o projeto na nota do ponto; com o zip do Jibble eu ligo aos contratos.</div>' : ''}` : '<div class="mute sm">Nenhuma hora lançada.</div>'}`;
+}
+
+// Horas efetivas (pedido da Lorena, 04/12/2026): aceita 120, 120,5, 120h30 ou 120:30; vazio = vale o Jibble
+const lerHoras = t => { t = String(t || '').trim().toLowerCase().replace(/\s/g, ''); if (!t) return null;
+  let m = t.match(/^(\d+)(?:[h:](\d{1,2})m?)?$/); if (m) return Number(m[1]) + (m[2] ? Number(m[2]) / 60 : 0);
+  m = t.match(/^\d+(?:[.,]\d+)?$/); return m ? Number(t.replace(',', '.')) : NaN; };
+async function eqHorasEf(id, inp) {
+  const h = lerHoras(inp.value);
+  if (Number.isNaN(h) || (h != null && (h < 0 || h > 400))) { mostrarErro('Horas inválidas. Use, por exemplo, 120h30 ou 120,5.'); inp.focus(); return; }
+  inp.disabled = true;
+  try { await rpcEq('painel_horas_efetivas', {p_medicao: id, p_horas: h == null ? null : Math.round(h * 100) / 100});
+    toast(h == null ? 'Voltou a valer o Jibble' : 'Horas efetivas salvas'); await carregarEq(); }
+  catch (e) { inp.disabled = false; mostrarErro(erroAmigavel(e)); }
 }
 
 async function aprovarTodas(comp, btn) {
