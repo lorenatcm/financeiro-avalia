@@ -282,7 +282,7 @@ function irPara(m) {
 }
 // "Atualizar" recarrega a página inteira: assim uma aba aberta antes de uma mudança no painel pega a versão nova.
 function atualizar() { location.reload(); }
-const VERSAO_PAINEL = '20261204175530';
+const VERSAO_PAINEL = '20261207170847';
 // Ao voltar para a aba, se saiu versão nova do painel, recarrega sozinho.
 async function versaoNova() {
   try {
@@ -1579,7 +1579,7 @@ async function carregarDesp() {
     // o mês atual já nasce com as despesas fixas (não duplica)
     await sbe.rpc('painel_gerar_contas_fixas', {p_competencia: despMesAtual()});
     const [contas, fixas, vmed] = await Promise.all([
-      tudoEq('contas_pagar', 'id,competencia,descricao,categoria,conta_fixa_id,valor,vencimento,status,pago_em,observacao,extrato_data,extrato_valor,extrato_texto,forma,parcela,parcelas,compra_em'),
+      tudoEq('contas_pagar', 'id,competencia,descricao,categoria,conta_fixa_id,valor,vencimento,status,pago_em,observacao,extrato_data,extrato_valor,extrato_texto,forma,parcela,parcelas,compra_em,origem_chave'),
       tudoEq('contas_fixas', '*'),
       tudoEq('v_medicoes', 'medicao_id,competencia,status,valor'),
     ]);
@@ -1632,7 +1632,7 @@ function despAbaMes() {
     .sort((a, b) => (a.status === 'paga') - (b.status === 'paga') || (a.vencimento || '9').localeCompare(b.vencimento || '9') || a.descricao.localeCompare(b.descricao, 'pt-BR'));
   return `<div class="tools" style="justify-content:space-between;margin-bottom:10px">
       <span class="note" style="margin:0">Marque "Pago" depois de pagar no banco. Despesa variável (sem valor) você completa quando chegar o boleto ou a guia. O painel não paga nada.</span>
-      <button class="btn sm pri" onclick="despNovaAvulsa()">+ Despesa avulsa</button></div>
+      <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" onclick="despNovaCompra()">+ Compra no cartão</button><button class="btn sm pri" onclick="despNovaAvulsa()">+ Despesa avulsa</button></span></div>
     ${L.length ? `<table><thead><tr><th style="width:44px">Pago</th><th>Despesa</th><th>Vencimento</th><th class="n">Valor</th><th class="hide-m"></th></tr></thead><tbody>
     ${L.map(c => { const pago = c.status === 'paga', venc = !pago && c.vencimento && c.vencimento < R.h;
       return `<tr><td style="text-align:center"><input type="checkbox" ${pago ? 'checked' : ''} onclick="event.preventDefault();${pago ? `despDesfazer('${c.id}')` : `despPagar('${c.id}')`}" title="${pago ? 'pago em ' + dt(c.pago_em) + ' (clique para desfazer)' : 'Dar ok no pagamento'}"></td>
@@ -1641,7 +1641,7 @@ function despAbaMes() {
         <td class="n">${c.valor != null ? brl(c.valor) : (pago ? '—' : '<span class="late">completar</span>')}</td>
         <td class="hide-m n">${pago ? '' : `<button class="btn sm ghost" onclick="despEditar('${c.id}')">editar</button>`}</td></tr>`; }).join('')}
     </tbody></table>` : '<div class="empty">Nenhuma despesa neste mês.</div>'}
-    ${despBlocoCartao(T.filter(c => c.forma === 'cartao'), R)}`;
+    ${despBlocoCartao(T.filter(c => c.forma === 'cartao').concat(DD.contas.filter(c => c.forma === 'cartao' && c.competencia === despProxMes(R.m))), R)}`;
 }
 const despParc = c => c.parcelas ? `parcela ${c.parcela} de ${c.parcelas} · ${c.parcelas - c.parcela ? `falta${c.parcelas - c.parcela > 1 ? 'm' : ''} ${c.parcelas - c.parcela}` : 'última'}` : '';
 function despBlocoCartao(C, R) {
@@ -1651,12 +1651,14 @@ function despBlocoCartao(C, R) {
     const ex = ab.find(c => c.extrato_data);
     L.sort((a, b) => (b.parcelas ? 1 : 0) - (a.parcelas ? 1 : 0) || num(b.valor) - num(a.valor));
     return `<h4 style="margin:18px 0 6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">💳 Fatura do cartão Inter · vence ${dt(v)} <span class="mute sm">· ${L.length} compra(s) · ${brl(tot)}</span>
-      ${ab.length ? `<button class="btn sm pri" onclick="despFaturaPaga('${v}')">Fatura paga</button>` : `<span class="chip st-paga">paga ${dt(L[0].pago_em)}</span>`}</h4>
+      ${v.slice(0, 7) > R.m.slice(0, 7) ? '<span class="chip">próxima fatura</span>' : ab.length ? `<button class="btn sm pri" onclick="despFaturaPaga('${v}')">Fatura paga</button>` : `<span class="chip st-paga">paga ${dt(L[0].pago_em)}</span>`}
+      <button class="btn sm ghost" onclick="despNovaCompra('${v}')">+ compra</button></h4>
       ${ex ? `<div class="sm" style="margin-bottom:6px">🏦 no extrato: ${dt(ex.extrato_data)} · ${brl(ex.extrato_valor)}${Math.abs(num(ex.extrato_valor) - tot) > 0.5 ? ` <span class="late">(fatura soma ${brl(tot)})</span>` : ''}</div>` : ''}
       <div class="mute sm" style="margin-bottom:6px">${v > R.h && L.some(c => !c.compra_em) ? 'Assinaturas já previstas; as compras do mês entram quando a fatura fechar e você salvar o PDF em BOLETOS PAGOS.' : ''}</div>
-      <table><thead><tr><th>Compra</th><th class="hide-m">Data</th><th>Parcela</th><th class="n">Valor</th></tr></thead><tbody>
-      ${L.map(c => `<tr><td>${esc(c.descricao)}<div class="mute sm">${despCat(c.categoria)}</div></td><td class="hide-m sm">${dt(c.compra_em) || '—'}</td>
-        <td class="sm">${despParc(c) || '<span class="mute">à vista / mensal</span>'}</td><td class="n">${c.valor != null ? brl(c.valor) : '<span class="late">completar</span>'}</td></tr>`).join('')}
+      <table><thead><tr><th>Compra</th><th class="hide-m">Data</th><th>Parcela</th><th class="n">Valor</th><th class="hide-m"></th></tr></thead><tbody>
+      ${L.map(c => `<tr><td>${esc(c.descricao)}<div class="mute sm">${despCat(c.categoria)}${(c.origem_chave || '').startsWith('manual:') ? ' · lançada à mão' : ''}${c.observacao ? ' · ' + esc(c.observacao) : ''}</div></td><td class="hide-m sm">${dt(c.compra_em) || '—'}</td>
+        <td class="sm">${despParc(c) || '<span class="mute">à vista / mensal</span>'}</td><td class="n">${c.valor != null ? brl(c.valor) : '<span class="late">completar</span>'}</td>
+        <td class="hide-m n">${c.status === 'paga' ? '' : `<button class="btn sm ghost" onclick="despEditarCompra('${c.id}')">editar</button>`}</td></tr>`).join('')}
       </tbody></table>`; }).join('');
 }
 function despFaturaPaga(v) {
@@ -1733,6 +1735,57 @@ function despEditar(id) {
   $('#tirar').onclick = async ev => {
     if (!confirm(`Tirar "${c.descricao}" deste mês? (não vai ser paga este mês ou foi lançada por engano)`)) return;
     try { await rpcEq('painel_desp_cancelar', {p_conta: id}, ev.target); fechar(); toast('Tirada do mês'); await carregarDesp(); }
+    catch (e) { mostrarErro(erroAmigavel(e)); }
+  };
+}
+const despProxMes = m => addDias(m, 32).slice(0, 7) + '-01';
+// Fatura em que a compra cai: compra até o dia 2 vai na fatura que vence dia 10 do mesmo mês; do dia 3 em diante, na do mês seguinte (corte ~dia 3)
+const despFaturaDa = d => { const m = d.slice(0, 7) + '-01'; return (+d.slice(8, 10) <= 2 ? m : despProxMes(m)).slice(0, 8) + '10'; };
+function despNovaCompra(venc) {
+  const h = hoje(), v0 = venc || despFaturaDa(h);
+  abrir(`${cab('Compra no cartão de crédito')}<div class="bd"><div class="err" id="merr"></div>
+    <div class="row"><div class="f"><label>Nome da compra</label><input id="dcn" placeholder="ex.: Amazon, Supabase, curso…"></div><div class="f"><label>Categoria</label>${despCatSelect('dcc', 'outros')}</div></div>
+    <div class="row3"><div class="f"><label>Valor (R$)</label><input id="dcv" inputmode="decimal" placeholder="de cada parcela"></div>
+      <div class="f"><label>Data da compra</label><input type="date" id="dcd" value="${h}"></div>
+      <div class="f"><label>Fatura que vence em</label><input type="date" id="dcf" value="${v0}"></div></div>
+    <div class="row"><div class="f"><label>Parcelas</label><input id="dcp" inputmode="numeric" value="1" placeholder="1 = à vista"></div>
+      <div class="f"><label>Esta é a parcela nº</label><input id="dca" inputmode="numeric" value="1"></div></div>
+    <div class="f"><label>Observação</label><input id="dco" placeholder="opcional"></div>
+    <div class="mute sm">Parcelada: lança da parcela informada até a última, uma em cada fatura. Quando a fatura chegar, a mesma compra (mesma fatura e valor) não entra de novo.</div>
+    </div><div class="ft"><button class="btn" onclick="fechar()">Voltar</button><button class="btn pri" id="ok">Lançar</button></div>`);
+  $('#dcd').onchange = () => { if (!venc && $('#dcd').value) $('#dcf').value = despFaturaDa($('#dcd').value); };
+  $('#ok').onclick = async ev => {
+    const v = parseValor($('#dcv').value.trim()), n = +($('#dcp').value || 1), pa = +($('#dca').value || 1);
+    if (!$('#dcn').value.trim()) return mostrarErro('Informe o nome da compra.');
+    if (!v || +v <= 0) return mostrarErro('Valor inválido. Use, por exemplo, 499,80.');
+    if (!$('#dcf').value) return mostrarErro('Informe o vencimento da fatura.');
+    if (!Number.isInteger(n) || n < 1 || n > 48 || !Number.isInteger(pa) || pa < 1 || pa > n) return mostrarErro('Confira parcelas e nº da parcela.');
+    try { const q = await rpcEq('painel_desp_lancar_cartao', {p: {descricao: $('#dcn').value, categoria: $('#dcc').value, valor: v, compra_em: $('#dcd').value || null,
+            vencimento: $('#dcf').value, parcela: pa, parcelas: n > 1 ? n : null, observacao: $('#dco').value}}, ev.target);
+          fechar(); toast(q > 1 ? `Compra lançada em ${q} faturas` : 'Compra lançada'); await carregarDesp(); }
+    catch (e) { mostrarErro(erroAmigavel(e)); }
+  };
+}
+function despEditarCompra(id) {
+  const c = DD.contas.find(x => x.id === id);
+  abrir(`${cab('Editar compra do cartão')}<div class="bd"><div class="err" id="merr"></div>
+    <div class="f"><label>Descrição</label><input id="ecd" value="${esc(c.descricao)}"></div>
+    <div class="row"><div class="f"><label>Valor (R$)</label><input id="ecv" inputmode="decimal" value="${c.valor != null ? fmtInput(c.valor) : ''}"></div>
+      <div class="f"><label>Fatura que vence em</label><input type="date" id="ecf" value="${c.vencimento || ''}"></div></div>
+    <div class="f"><label>Observação</label><input id="eco" value="${esc(c.observacao || '')}" placeholder="opcional"></div>
+    ${c.parcelas ? `<div class="mute sm">${despParc(c)}. A mudança vale só para esta parcela.</div>` : ''}
+    </div><div class="ft"><button class="btn ghost" id="tirar">Tirar da fatura</button><button class="btn" onclick="fechar()">Voltar</button><button class="btn pri" id="ok">Gravar</button></div>`);
+  $('#ok').onclick = async ev => {
+    const raw = $('#ecv').value.trim(), v = raw ? parseValor(raw) : null;
+    if (raw && (!v || +v <= 0)) return mostrarErro('Valor inválido.');
+    if (!$('#ecf').value) return mostrarErro('Informe o vencimento da fatura.');
+    try { await rpcEq('painel_desp_editar', {p_conta: id, p: {descricao: $('#ecd').value, valor: v, vencimento: $('#ecf').value, observacao: $('#eco').value}}, ev.target); fechar(); toast('Compra atualizada'); await carregarDesp(); }
+    catch (e) { mostrarErro(erroAmigavel(e)); }
+  };
+  $('#tirar').onclick = async ev => {
+    const manualParc = (c.origem_chave || '').startsWith('manual:') && c.parcelas;
+    if (!confirm(`Tirar "${c.descricao}" da fatura?${manualParc ? '\n\nAs parcelas seguintes desta compra também saem.' : ''}`)) return;
+    try { const n = await rpcEq('painel_desp_excluir_compra', {p_conta: id}, ev.target); fechar(); toast(n > 1 ? `${n} parcelas tiradas` : 'Compra tirada da fatura'); await carregarDesp(); }
     catch (e) { mostrarErro(erroAmigavel(e)); }
   };
 }
