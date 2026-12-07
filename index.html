@@ -282,7 +282,7 @@ function irPara(m) {
 }
 // "Atualizar" recarrega a página inteira: assim uma aba aberta antes de uma mudança no painel pega a versão nova.
 function atualizar() { location.reload(); }
-const VERSAO_PAINEL = '20261207170847';
+const VERSAO_PAINEL = '20261207173219';
 // Ao voltar para a aba, se saiu versão nova do painel, recarrega sozinho.
 async function versaoNova() {
   try {
@@ -1641,7 +1641,7 @@ function despAbaMes() {
         <td class="n">${c.valor != null ? brl(c.valor) : (pago ? '—' : '<span class="late">completar</span>')}</td>
         <td class="hide-m n">${pago ? '' : `<button class="btn sm ghost" onclick="despEditar('${c.id}')">editar</button>`}</td></tr>`; }).join('')}
     </tbody></table>` : '<div class="empty">Nenhuma despesa neste mês.</div>'}
-    ${despBlocoCartao(T.filter(c => c.forma === 'cartao').concat(DD.contas.filter(c => c.forma === 'cartao' && c.competencia === despProxMes(R.m))), R)}`;
+    ${despBlocoCartao(T.filter(c => c.forma === 'cartao').concat(despProxFatura(R.m)), R)}`;
 }
 const despParc = c => c.parcelas ? `parcela ${c.parcela} de ${c.parcelas} · ${c.parcelas - c.parcela ? `falta${c.parcelas - c.parcela > 1 ? 'm' : ''} ${c.parcelas - c.parcela}` : 'última'}` : '';
 function despBlocoCartao(C, R) {
@@ -1658,7 +1658,7 @@ function despBlocoCartao(C, R) {
       <table><thead><tr><th>Compra</th><th class="hide-m">Data</th><th>Parcela</th><th class="n">Valor</th><th class="hide-m"></th></tr></thead><tbody>
       ${L.map(c => `<tr><td>${esc(c.descricao)}<div class="mute sm">${despCat(c.categoria)}${(c.origem_chave || '').startsWith('manual:') ? ' · lançada à mão' : ''}${c.observacao ? ' · ' + esc(c.observacao) : ''}</div></td><td class="hide-m sm">${dt(c.compra_em) || '—'}</td>
         <td class="sm">${despParc(c) || '<span class="mute">à vista / mensal</span>'}</td><td class="n">${c.valor != null ? brl(c.valor) : '<span class="late">completar</span>'}</td>
-        <td class="hide-m n">${c.status === 'paga' ? '' : `<button class="btn sm ghost" onclick="despEditarCompra('${c.id}')">editar</button>`}</td></tr>`).join('')}
+        <td class="hide-m n">${c.status === 'paga' || c.virtual ? '' : `<button class="btn sm ghost" onclick="despEditarCompra('${c.id}')">editar</button>`}</td></tr>`).join('')}
       </tbody></table>`; }).join('');
 }
 function despFaturaPaga(v) {
@@ -1739,6 +1739,15 @@ function despEditar(id) {
   };
 }
 const despProxMes = m => addDias(m, 32).slice(0, 7) + '-01';
+// próxima fatura: compras já lançadas + as fixas do cartão que só serão geradas no mês (aparecem como estimativa)
+function despProxFatura(m) {
+  const pm = despProxMes(m), L = DD.contas.filter(c => c.forma === 'cartao' && c.competencia === pm);
+  const tem = new Set(L.map(c => c.conta_fixa_id).filter(Boolean));
+  const est = DD.fixas.filter(f => f.ativo && /cart/i.test(f.forma_pagamento || '') && !tem.has(f.id)).map(f => ({id: 'fx-' + f.id, virtual: true,
+    descricao: f.descricao + ' (cartão de crédito)', categoria: f.categoria, valor: f.valor_estimado, status: 'prevista', forma: 'cartao',
+    vencimento: pm.slice(0, 8) + String(Math.min(f.dia_vencimento || 10, 28)).padStart(2, '0'), observacao: 'prevista pela fixa'}));
+  return L.concat(est);
+}
 // Fatura em que a compra cai: compra até o dia 2 vai na fatura que vence dia 10 do mesmo mês; do dia 3 em diante, na do mês seguinte (corte ~dia 3)
 const despFaturaDa = d => { const m = d.slice(0, 7) + '-01'; return (+d.slice(8, 10) <= 2 ? m : despProxMes(m)).slice(0, 8) + '10'; };
 function despNovaCompra(venc) {
