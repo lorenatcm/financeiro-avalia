@@ -184,8 +184,8 @@ let aba = 'mes';
 let filtroSit = 'ativa';
 let busca = '';
 let selecionadas = new Set();
-const HASH = {fat: '', prop: '#propostas', eq: '#equipe', desp: '#despesas'};
-let modulo = location.hash === '#propostas' ? 'prop' : location.hash === '#equipe' ? 'eq' : location.hash === '#despesas' ? 'desp' : 'fat';
+const HASH = {fat: '', prop: '#propostas', eq: '#equipe', desp: '#despesas', prev: '#previsao'};
+let modulo = location.hash === '#propostas' ? 'prop' : location.hash === '#equipe' ? 'eq' : location.hash === '#despesas' ? 'desp' : location.hash === '#previsao' ? 'prev' : 'fat';
 let ED = null;           // dados da equipe (schema eq)
 let PD = null;           // dados das propostas comerciais (schema prop)
 let pAba = 'aberto', pAno = null, pBusca = '', pStatus = '';
@@ -235,7 +235,7 @@ async function iniciar() {
     await sairDaqui();
     return telaLogin('Este e-mail não tem acesso ao painel.');
   }
-  if (modulo === 'prop') await carregarProp(); else if (modulo === 'eq') await carregarEq(); else if (modulo === 'desp') await carregarDesp(); else await carregar();
+  if (modulo === 'prop') await carregarProp(); else if (modulo === 'eq') await carregarEq(); else if (modulo === 'desp') await carregarDesp(); else if (modulo === 'prev') await carregarPrev(); else await carregar();
 }
 
 function telaLogin(msg) {
@@ -272,17 +272,17 @@ sb.auth.onAuthStateChange((ev) => {
 function cabecalho() {
   return `<header>
       <div class="hl"><h1>Painel Avalia</h1>
-        <div class="mods"><button class="${modulo === 'fat' ? 'on' : ''}" onclick="irPara('fat')">Faturamento</button><button class="${modulo === 'prop' ? 'on' : ''}" onclick="irPara('prop')">Propostas</button><button class="${modulo === 'eq' ? 'on' : ''}" onclick="irPara('eq')">Equipe</button><button class="${modulo === 'desp' ? 'on' : ''}" onclick="irPara('desp')">Despesas</button></div></div>
+        <div class="mods"><button class="${modulo === 'fat' ? 'on' : ''}" onclick="irPara('fat')">Faturamento</button><button class="${modulo === 'prop' ? 'on' : ''}" onclick="irPara('prop')">Propostas</button><button class="${modulo === 'eq' ? 'on' : ''}" onclick="irPara('eq')">Equipe</button><button class="${modulo === 'desp' ? 'on' : ''}" onclick="irPara('desp')">Despesas</button><button class="${modulo === 'prev' ? 'on' : ''}" onclick="irPara('prev')">Previsão</button></div></div>
       <div class="who"><span class="hide-m">${esc(USER_EMAIL)}</span><button class="btn sm" onclick="atualizar()">Atualizar</button><button class="btn sm ghost" onclick="sair()">Sair</button></div>
     </header>`;
 }
 function irPara(m) {
   modulo = m; history.replaceState(null, '', location.pathname + HASH[m]);
-  if (m === 'prop') { PD ? renderProp() : carregarProp(); } else if (m === 'eq') { ED ? renderEq() : carregarEq(); } else if (m === 'desp') { DD ? renderDesp() : carregarDesp(); } else { D ? render() : carregar(); }
+  if (m === 'prop') { PD ? renderProp() : carregarProp(); } else if (m === 'eq') { ED ? renderEq() : carregarEq(); } else if (m === 'desp') { DD ? renderDesp() : carregarDesp(); } else if (m === 'prev') { carregarPrev(); } else { D ? render() : carregar(); }
 }
 // "Atualizar" recarrega a página inteira: assim uma aba aberta antes de uma mudança no painel pega a versão nova.
 function atualizar() { location.reload(); }
-const VERSAO_PAINEL = '20261207173219';
+const VERSAO_PAINEL = '20261207201206';
 // Ao voltar para a aba, se saiu versão nova do painel, recarrega sozinho.
 async function versaoNova() {
   try {
@@ -307,7 +307,7 @@ async function tudo(tabela, select = '*') {
 async function carregar() {
   if (!D) $('#app').innerHTML = `<div class="wrap"><div class="empty">Carregando…</div></div>`;
   try {
-    const [clientes, propostas, parcelas, nfs, pagamentos, pedidos, extrato] = await Promise.all([
+    const [clientes, propostas, parcelas, nfs, pagamentos, pedidos, extrato, prevDec] = await Promise.all([
       tudo('clientes', 'id,nome,email_financeiro,contato'),
       tudo('propostas', 'id,cliente_id,numero,titulo,valor_total,situacao,data_aceite,conferir,conferir_motivo,observacao'),
       tudo('parcelas', 'id,proposta_id,ordem,descricao,evento,percentual,valor,valor_reajustado,status,liberada_em,competencia,nota_fiscal_id,pago_em,pagamento_presumido,observacao,conferir,email_validacao_em,nao_liberou_em,nao_liberou_motivo'),
@@ -315,6 +315,7 @@ async function carregar() {
       tudo('pagamentos', 'id,nota_fiscal_id,valor,recebido_em'),
       tudo('pedidos_email', 'id,pedido_em,status,resultado,feito_em'),
       tudo('extrato_lancamentos', 'id,data,pagador,valor,status,nota_sugerida,alternativas,nota_fiscal_id,motivo,resolvido_em'),
+      tudo('previsao_decisoes', 'competencia,parcela_id,decisao,motivo'),
     ]);
     const cli = Object.fromEntries(clientes.map(c => [c.id, c]));
     const prop = Object.fromEntries(propostas.map(p => [p.id, {...p, cliente: cli[p.cliente_id]?.nome || '?', parcelas: []}]));
@@ -331,7 +332,7 @@ async function carregar() {
       n.paga = n.paga_confirmada || (n.valor != null && n.pago >= num(n.valor) - 0.01) || (n.parcelas.length > 0 && n.parcelas.every(p => p.status === 'paga'));
       n.aberta = !n.cancelada && !n.paga; n.falta = Math.max(0, num(n.valor) - n.pago);
     }
-    D = {pedidos: pedidos.sort((a, b) => b.pedido_em.localeCompare(a.pedido_em)), extrato: extrato.sort((a, b) => b.data.localeCompare(a.data)), clientes: clientes.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')), prop, parcelas, nf, pagamentos};
+    D = {prevDec, pedidos: pedidos.sort((a, b) => b.pedido_em.localeCompare(a.pedido_em)), extrato: extrato.sort((a, b) => b.data.localeCompare(a.data)), clientes: clientes.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')), prop, parcelas, nf, pagamentos};
     for (const id of [...selecionadas]) if (!parcelas.find(p => p.id === id && p.status === 'liberada')) selecionadas.delete(id);
     render();
   } catch (e) {
@@ -438,7 +439,7 @@ function MES_FAT() {
   const [y, m, d] = hoje().split('-').map(Number);
   let yy = y, mm = m; if (d >= 20) { mm++; if (mm > 12) { mm = 1; yy++; } }
   const nomes = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
-  return {nome: nomes[mm - 1], ano: yy};
+  return {nome: nomes[mm - 1], ano: yy, comp: `${yy}-${String(mm).padStart(2, '0')}-01`};
 }
 // Próxima parcela de cada contrato ativo + as já marcadas para faturar (ainda sem nota)
 function itensMes() {
@@ -453,6 +454,7 @@ function itensMes() {
 function abaMes() {
   const L = itensMes(), M = MES_FAT();
   const cli = Object.fromEntries(D.clientes.map(c => [c.id, c]));
+  const prevNao = Object.fromEntries((D.prevDec || []).filter(x => x.competencia === M.comp && x.decisao === 'nao').map(x => [x.parcela_id, x]));
   const prontas = L.filter(p => p.status === 'liberada' && !p.email_validacao_em);
   const semContato = [...new Set(prontas.map(p => p.prop.cliente_id).filter(id => !cli[id]?.email_financeiro || !cli[id]?.contato))].map(id => cli[id]?.nome || '?');
   const ped = D.pedidos[0], andando = ped && ['pendente', 'processando'].includes(ped.status);
@@ -471,7 +473,7 @@ function abaMes() {
     ${L.map(p => { const marc = p.status === 'liberada', trava = !!p.email_validacao_em;
       return `<tr><td>${trava ? `<span class="chip st-paga">sim · e-mail pronto</span><div style="margin-top:6px"><button class="btn sm" style="border-color:#c0392b;color:#c0392b" onclick="naoLiberou('${p.id}')">Cliente não liberou</button></div>` :
         `<div class="seg"><button class="${marc ? 'on' : ''}" ${marc ? 'disabled' : ''} onclick="marcarFaturar('${p.id}', true, this)">Sim</button><button class="${marc ? '' : 'on'}" ${marc ? '' : 'disabled'} onclick="marcarFaturar('${p.id}', false, this)">Não</button></div>`}</td>
-        <td>${linhaProp(p)}<div class="mute sm">${p.ordem}ª · ${esc(p.descricao)}</div>${trava ? `<div class="mute sm">Rascunho no financeiro@ desde ${dt(p.email_validacao_em.slice(0, 10))}</div>` : ''}${!marc && p.nao_liberou_em ? `<div class="sm late">Cliente não liberou em ${dt(p.nao_liberou_em)}: ${esc(p.nao_liberou_motivo || '')}</div>` : ''}</td>
+        <td>${linhaProp(p)}<div class="mute sm">${p.ordem}ª · ${esc(p.descricao)}</div>${!marc && prevNao[p.id] ? `<div class="sm late">Na Previsão você marcou Não${prevNao[p.id].motivo ? ': ' + esc(prevNao[p.id].motivo) : ''}</div>` : ''}${trava ? `<div class="mute sm">Rascunho no financeiro@ desde ${dt(p.email_validacao_em.slice(0, 10))}</div>` : ''}${!marc && p.nao_liberou_em ? `<div class="sm late">Cliente não liberou em ${dt(p.nao_liberou_em)}: ${esc(p.nao_liberou_motivo || '')}</div>` : ''}</td>
         <td class="hide-m sm">${esc(EVENTOS[p.evento] || p.evento)}${!marc && p.prop.situacao === 'ativa' ? `<div><button class="btn sm ghost" style="padding:2px 0" onclick="mudarSituacao('${p.prop.id}', 'paralisada', this)">Paralisar contrato</button></div>` : ''}</td><td class="n">${brl(valorP(p))}</td></tr>`; }).join('')}
     </tbody></table>
     <div class="mute sm" style="margin-top:8px">Contrato parado pelo cliente? Use "Paralisar contrato": ele sai daqui e fica na aba Paralisados até ser retomado. Faturamento de ${M.nome}/${M.ano}. Depois de enviar a validação e emitir a nota, registre a NF em "Cobrar agora".</div></div>`;
@@ -1841,6 +1843,154 @@ function despEditarFixa(id) {
           fechar(); toast('Despesa fixa gravada'); await carregarDesp(); }
     catch (e) { mostrarErro(erroAmigavel(e)); }
   };
+}
+
+// ================================================================== PREVISÃO (mês seguinte: entradas × saídas; pedido da Lorena 07/12/2026)
+// Só planejamento: grava as decisões dela (fat.previsao_decisoes) e os valores ajustados (fat.previsao_ajustes).
+let PV = null;
+const prevMes = () => despProxMes(despMesAtual());
+async function carregarPrev() {
+  if (!PV) $('#app').innerHTML = `<div class="wrap"><div class="empty">Carregando…</div></div>`;
+  try {
+    const m = prevMes();
+    const [clientes, propostas, parcelas, decs, ajs, contas, fixas, pessoas, valores, medicoes, vmed] = await Promise.all([
+      tudo('clientes', 'id,nome'),
+      tudo('propostas', 'id,cliente_id,numero,titulo,situacao'),
+      tudo('parcelas', 'id,proposta_id,ordem,descricao,evento,valor,valor_reajustado,status'),
+      tudo('previsao_decisoes', 'competencia,parcela_id,decisao,motivo'),
+      tudo('previsao_ajustes', 'competencia,chave,valor'),
+      tudoEq('contas_pagar', 'id,competencia,descricao,categoria,conta_fixa_id,valor,vencimento,status,forma'),
+      tudoEq('contas_fixas', '*'),
+      tudoEq('pessoas', 'id,nome,modelo,ativo'),
+      tudoEq('valores', 'pessoa_id,vigente_desde,valor_hora,valor_mensal,valor_hora_extra'),
+      tudoEq('medicoes', 'id,pessoa_id'),
+      tudoEq('v_medicoes', 'medicao_id,competencia,status,horas_normais,horas_extras,horas_efetivas,valor,previa'),
+    ]);
+    const cli = Object.fromEntries(clientes.map(c => [c.id, c.nome]));
+    const prop = Object.fromEntries(propostas.map(p => [p.id, {...p, cliente: cli[p.cliente_id] || '?', parcelas: []}]));
+    for (const p of parcelas) { p.prop = prop[p.proposta_id]; p.prop?.parcelas.push(p); }
+    // entradas: próxima parcela ainda não faturada de cada contrato ativo (a mesma da aba "Faturar em")
+    const ent = [];
+    for (const pr of Object.values(prop)) {
+      if (pr.situacao !== 'ativa') continue;
+      const prox = pr.parcelas.sort((a, b) => a.ordem - b.ordem).find(p => p.status === 'aguardando_evento');
+      if (prox) ent.push(prox);
+    }
+    ent.sort((a, b) => a.prop.cliente.localeCompare(b.prop.cliente, 'pt-BR') || a.prop.titulo.localeCompare(b.prop.titulo, 'pt-BR'));
+    const dec = Object.fromEntries(decs.filter(d => d.competencia === m).map(d => [d.parcela_id, d]));
+    const aj = Object.fromEntries(ajs.filter(a => a.competencia === m).map(a => [a.chave, num(a.valor)]));
+    // despesas (sem equipe, sem canceladas)
+    const C = contas.filter(c => c.categoria !== 'equipe_pj' && c.status !== 'cancelada');
+    const ultimo = fid => C.filter(c => c.conta_fixa_id === fid && c.valor != null).sort((a, b) => b.competencia.localeCompare(a.competencia))[0];
+    const desp = [];
+    for (const f of fixas.filter(f => f.ativo && f.categoria !== 'equipe_pj' && !/cart/i.test(f.forma_pagamento || ''))) {
+      const ln = C.find(c => c.conta_fixa_id === f.id && c.competencia === m), u = ultimo(f.id), k = 'fixa:' + f.id;
+      const [v, fonte] = k in aj ? [aj[k], 'ajustado por você'] : ln?.valor != null ? [num(ln.valor), 'já lançada'] :
+        f.valor_estimado != null ? [num(f.valor_estimado), 'valor da fixa'] : u ? [num(u.valor), `último valor (${mes(u.competencia)})`] : [null, 'sem estimativa'];
+      desp.push({k, nome: f.descricao, cat: f.categoria, v, fonte});
+    }
+    for (const c of C.filter(c => c.competencia === m && !c.conta_fixa_id && c.forma !== 'cartao'))
+      desp.push({k: null, nome: c.descricao, cat: c.categoria, v: c.valor != null ? num(c.valor) : null, fonte: c.valor != null ? 'avulsa lançada' : 'avulsa sem valor'});
+    // fatura do cartão que vence no mês: compras/parcelas já lançadas + fixas do cartão ainda não geradas
+    const cartL = C.filter(c => c.forma === 'cartao' && c.competencia === m);
+    const temFx = new Set(cartL.map(c => c.conta_fixa_id).filter(Boolean));
+    const cartFx = fixas.filter(f => f.ativo && /cart/i.test(f.forma_pagamento || '') && !temFx.has(f.id));
+    const cartEst = cartL.reduce((s, c) => s + num(c.valor), 0) + cartFx.reduce((s, f) => s + num(f.valor_estimado), 0);
+    const cart = {k: 'cartao', nome: 'Fatura do cartão Inter', cat: 'cartao', v: 'cartao' in aj ? aj.cartao : cartEst,
+      fonte: 'cartao' in aj ? 'ajustado por você' : `${cartL.length} compra(s) lançada(s)${cartFx.length ? ' + ' + cartFx.map(f => f.descricao).join(', ') : ''}`};
+    // equipe: pago no mês previsto = trabalho do mês atual. Estimativa pela média das últimas 3 medições × valor vigente
+    const h = hoje(), mAtual = despMesAtual(), pesMed = Object.fromEntries(medicoes.map(x => [x.id, x.pessoa_id]));
+    const eq = [];
+    for (const p of pessoas.filter(p => p.ativo).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))) {
+      const val = valores.filter(v => v.pessoa_id === p.id && v.vigente_desde <= h).sort((a, b) => b.vigente_desde.localeCompare(a.vigente_desde))[0] || {};
+      const meds = vmed.filter(v => pesMed[v.medicao_id] === p.id).sort((a, b) => b.competencia.localeCompare(a.competencia));
+      const atual = meds.find(v => v.competencia === mAtual && !v.previa);
+      const ult = meds.filter(v => v.competencia < mAtual).slice(0, 3);
+      const hrs = ult.length ? ult.reduce((s, v) => s + (v.horas_efetivas != null ? num(v.horas_efetivas) : num(v.horas_normais) + num(v.horas_extras)), 0) / ult.length : null;
+      const ext = ult.length ? ult.reduce((s, v) => s + num(v.horas_extras), 0) / ult.length : 0;
+      const k = 'pessoa:' + p.id; let v = null, fonte = 'sem histórico';
+      if (k in aj) { v = aj[k]; fonte = 'ajustado por você'; }
+      else if (atual) { v = num(atual.valor); fonte = `medição de ${mes(mAtual)} aprovada`; }
+      else if (p.modelo === 'mensal_fixo' && val.valor_mensal != null) { v = num(val.valor_mensal); fonte = 'valor mensal'; }
+      else if (p.modelo === 'mensal_mais_extra' && val.valor_mensal != null) { v = num(val.valor_mensal) + ext * num(val.valor_hora_extra); fonte = `mensal + média de ${hrsFmt(ext)} extras`; }
+      else if (p.modelo === 'hora' && hrs != null && val.valor_hora != null) { v = hrs * num(val.valor_hora); fonte = `média de ${hrsFmt(hrs)} (${ult.length} mês${ult.length > 1 ? 'es' : ''}) × valor da hora`; }
+      eq.push({k, nome: p.nome, v: v != null ? Math.round(v * 100) / 100 : null, fonte});
+    }
+    PV = {m, ent, dec, desp, cart, eq};
+    renderPrev();
+  } catch (e) { return erroAoCarregar(e, 'carregarPrev'); }
+}
+const hrsFmt = x => { const t = Math.round(num(x) * 60); return `${Math.floor(t / 60)}h${String(t % 60).padStart(2, '0')}`; };
+function prevTotais() {
+  const vp = p => valorP(p), d = p => PV.dec[p.id]?.decisao || 'talvez';
+  const sim = PV.ent.filter(p => d(p) === 'sim').reduce((s, p) => s + vp(p), 0), talvez = PV.ent.filter(p => d(p) === 'talvez').reduce((s, p) => s + vp(p), 0);
+  const nao = PV.ent.filter(p => d(p) === 'nao').reduce((s, p) => s + vp(p), 0);
+  const sd = L => L.reduce((s, x) => s + num(x.v), 0);
+  const desp = sd(PV.desp) + num(PV.cart.v), eq = sd(PV.eq);
+  return {sim, possivel: sim + talvez, nao, desp, eq, saidas: desp + eq, semValor: [...PV.desp, ...PV.eq].filter(x => x.v == null).length};
+}
+function renderPrev() {
+  const T = prevTotais(), M = PV.m, sinal = v => `<span style="color:${v < 0 ? 'var(--bad)' : 'var(--ok)'}">${brl(v)}</span>`;
+  const d = p => PV.dec[p.id]?.decisao || 'talvez';
+  const linhaCusto = x => `<tr><td>${esc(x.nome)}<div class="mute sm">${x.cat ? despCat(x.cat) + ' · ' : ''}${esc(x.fonte)}</div></td>
+      <td class="n">${x.k ? `<input class="hfx" style="width:110px;text-align:right" value="${x.v != null ? fmtInput(x.v) : ''}" placeholder="informe" title="Digite outro valor para ajustar (vazio = volta para a estimativa)" onkeydown="if(event.key==='Enter')this.blur()" onchange="prevAjustar('${x.k}', this)">`
+        : (x.v != null ? brl(x.v) : '<span class="late">sem valor</span>')}</td></tr>`;
+  $('#app').innerHTML = `
+  <div class="wrap">
+    ${cabecalho()}
+    <div class="cards c3">
+      <div class="card"><div class="lb">Entradas · ${mes(M)}</div><div class="v">${brl(T.sim)}</div>
+        <div class="s">confirmado (Sim)<br>possível (Sim + Talvez): <b>${brl(T.possivel)}</b>${T.nao ? `<br><span class="mute">descartado: ${brl(T.nao)}</span>` : ''}</div></div>
+      <div class="card"><div class="lb">Saídas previstas · ${mes(M)}</div><div class="v">${brl(T.saidas)}</div>
+        <div class="s">despesas ${brl(T.desp)}<br>equipe ${brl(T.eq)}${T.semValor ? `<br><span class="late">${T.semValor} item(ns) sem valor</span>` : ''}</div></div>
+      <div class="card"><div class="lb">Saldo previsto · ${mes(M)}</div><div class="v">${sinal(T.sim - T.saidas)}</div>
+        <div class="s">com o confirmado<br>com o possível: <b>${sinal(T.possivel - T.saidas)}</b></div></div>
+    </div>
+    <div class="panel"><div class="bd">
+      <div class="note">Previsão de <b>${mes(M)}</b> para você se preparar. Nada aqui fatura, envia ou paga: é só planejamento. Os valores de custo são estimativas; digite outro valor para ajustar (vazio volta para a estimativa).</div>
+      <h4 style="margin:6px 0 6px">Entradas: o que pode ser faturado em ${mes(M)}</h4>
+      <div class="mute sm" style="margin-bottom:6px">Próxima parcela de cada contrato ativo. Todas começam em <b>Talvez</b>; marque <b>Sim</b> no que é certo e <b>Não</b> no que já sabe que não vai acontecer. O "Não" aparece como aviso na aba "Faturar em" quando o mês chegar.</div>
+      ${PV.ent.length ? `<table><thead><tr><th style="width:190px">Previsão</th><th>Contrato / parcela</th><th class="hide-m">Evento</th><th class="n">Valor</th></tr></thead><tbody>
+      ${PV.ent.map(p => { const x = d(p), mo = PV.dec[p.id]?.motivo;
+        return `<tr${x === 'nao' ? ' style="opacity:.6"' : ''}><td><div class="seg">${['sim', 'talvez', 'nao'].map(o => `<button class="${x === o ? 'on' : ''}" ${x === o ? 'disabled' : ''} onclick="prevDecidir('${p.id}', '${o}', this)">${{sim: 'Sim', talvez: 'Talvez', nao: 'Não'}[o]}</button>`).join('')}</div></td>
+          <td>${linhaProp(p)}<div class="mute sm">${p.ordem}ª · ${esc(p.descricao)}</div>${x === 'nao' ? `<div class="sm late">Não${mo ? ': ' + esc(mo) : ''} <button class="btn sm ghost" style="padding:0 4px" onclick="prevMotivo('${p.id}')">${mo ? 'mudar motivo' : '+ motivo'}</button></div>` : ''}</td>
+          <td class="hide-m sm">${esc(EVENTOS[p.evento] || p.evento || '')}</td><td class="n">${brl(valorP(p))}</td></tr>`; }).join('')}
+      </tbody></table>` : '<div class="empty">Nenhum contrato ativo com parcela a faturar.</div>'}
+      <h4 style="margin:22px 0 6px">Saídas: despesas de ${mes(M)} · ${brl(T.desp)}</h4>
+      <table><thead><tr><th>Despesa</th><th class="n">Valor previsto</th></tr></thead><tbody>
+        ${PV.desp.map(linhaCusto).join('')}${linhaCusto(PV.cart)}
+      </tbody></table>
+      <h4 style="margin:22px 0 6px">Saídas: equipe paga em ${mes(M)} (trabalho de ${mes(despMesAtual())}) · ${brl(T.eq)}</h4>
+      <div class="mute sm" style="margin-bottom:6px">Por hora: média das horas das últimas medições × valor da hora atual. Mensal: valor do contrato (+ média de extras). Quando a medição de ${mes(despMesAtual())} for aprovada, entra o valor dela.</div>
+      <table><thead><tr><th>Pessoa</th><th class="n">Valor previsto</th></tr></thead><tbody>${PV.eq.map(linhaCusto).join('')}</tbody></table>
+    </div></div>
+  </div>`;
+}
+async function prevDecidir(id, o, btn, motivo) {
+  if (btn) btn.parentElement.querySelectorAll('button').forEach(b => b.disabled = true);
+  try {
+    const {error} = await sb.rpc('painel_prev_decidir', {p_competencia: PV.m, p_parcela: id, p_decisao: o, p_motivo: motivo ?? PV.dec[id]?.motivo ?? null});
+    if (error) throw error;
+    if (o === 'talvez') delete PV.dec[id]; else PV.dec[id] = {decisao: o, motivo: motivo ?? PV.dec[id]?.motivo ?? null};
+    renderPrev();
+    if (o === 'nao' && motivo === undefined && !PV.dec[id].motivo) prevMotivo(id);
+  } catch (e) { toast(erroAmigavel(e)); await carregarPrev(); }
+}
+function prevMotivo(id) {
+  const p = PV.ent.find(x => x.id === id); if (!p) return;
+  abrir(`${cab('Por que não?')}<div class="bd"><div class="err" id="merr"></div>
+    <div style="margin-bottom:10px">${linhaProp(p)}<div class="mute sm">${p.ordem}ª · ${esc(p.descricao)} · ${brl(valorP(p))}</div></div>
+    <div class="f"><label>Motivo (opcional)</label><input id="pvm" value="${esc(PV.dec[id]?.motivo || '')}" placeholder="ex.: cliente adiou a obra" autofocus></div>
+    </div><div class="ft"><button class="btn" onclick="fechar()">Sem motivo</button><button class="btn pri" id="ok">Gravar</button></div>`);
+  const inp = $('#pvm'); $('#ok').onclick = async () => { const v = inp.value.trim(); fechar(); await prevDecidir(id, 'nao', null, v); };
+}
+async function prevAjustar(k, inp) {
+  const raw = inp.value.trim(), v = raw ? parseValor(raw) : null;
+  if (raw && (v == null || isNaN(+v) || +v < 0)) { toast('Valor inválido. Use, por exemplo, 1.250,00.'); return carregarPrev(); }
+  inp.disabled = true;
+  try { const {error} = await sb.rpc('painel_prev_ajustar', {p_competencia: PV.m, p_chave: k, p_valor: v}); if (error) throw error;
+        toast(v == null ? 'Voltou para a estimativa' : 'Valor ajustado'); await carregarPrev(); }
+  catch (e) { toast(erroAmigavel(e)); await carregarPrev(); }
 }
 
 // ================================================================== EQUIPE (schema eq)
