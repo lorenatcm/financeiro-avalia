@@ -1132,6 +1132,7 @@ function ajustarBib(B) {
   ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E8', 'E7'].forEach((k, i) => { if (E[k]) E[k].ordem = i; });
   if (E.E4) E.E4.nome = 'Projeto Arquitetônico Legal';
   for (const k of ['E2']) if (E[k]) E[k].nesta_etapa = (E[k].nesta_etapa || []).map(t => t.replace(/^Dimensionamento das edificações/, 'Dimensionamento do galpão industrial'));
+  if (E.E2) E.E2.entregas = ['Implantações;', 'Quadro de áreas;', 'Tabela de vagas;', 'Estudo de raio de giro;', 'Perspectivas 3D.'];
   if (E.E1) E.E1.entregas = ['Relatório EVTL, com síntese conclusiva de viabilidade e quadro de parâmetros urbanísticos aplicáveis.'];
   if (E.E6 && !E.E8) {
     const ent = E.E6.entregas || [];
