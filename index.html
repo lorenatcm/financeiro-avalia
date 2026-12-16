@@ -1184,6 +1184,12 @@ function foraCalc() {
 const listaPt = L => L.length <= 1 ? (L[0] || '') : L.slice(0, -1).join(', ') + ' e ' + L[L.length - 1];
 const nomeEtapaTexto = k => k === 'E1' ? 'Estudo de Viabilidade Técnica e Legal (EVTL)' : PD.bib.etapas.etapas[k].nome;
 const m2 = v => { const n = +String(v).replace(/\./g, '').replace(',', '.'); return n > 0 ? n.toLocaleString('pt-BR') + ' m²' : ''; };
+// Quadro da capa automático (pedido da Lorena, 16/12/2026): "Projeto Arquitetônico" e, embaixo, uma etapa por linha.
+function projetoCapa() {
+  const B = PD.bib.etapas.etapas;
+  const linhas = ME.etapas.map(k => B[k].nome);
+  return ME.etapas.some(k => B[k].tipo !== 'estudo') ? ['Projeto Arquitetônico', ...linhas].join('\n') : linhas.join('\n');
+}
 function sugestoes() {
   const B = PD.bib.etapas.etapas; const tp = tipoTexto().toLowerCase();
   const soEstudo = ME.etapas.every(k => B[k].tipo === 'estudo');
@@ -1196,7 +1202,7 @@ function sugestoes() {
   const areas = [ME.at_ni ? 'em terreno com área não informada' : ME.area_terreno ? `em terreno com área aproximada de ${m2(ME.area_terreno)}` : '',
                  ME.ac_ni ? 'com área construída prevista não informada' : ME.area_construida ? `com área construída prevista de ${m2(ME.area_construida)}` : ''].filter(Boolean).join(', ');
   const cauda = `${alvo}${areas ? ', ' + areas : ''}${local ? (areas ? ',' : '') + local : ''}`;
-  return {projeto: soEstudo ? listaPt(curtos) : `Projeto arquitetônico\n${listaPt(curtos)}`,
+  return {projeto: projetoCapa(),
           resumo_objeto: soEstudo ? `o ${nomes} para ${cauda}` : `o desenvolvimento do projeto arquitetônico para ${cauda}, compreendendo as etapas de ${nomes}`,
           objeto: soEstudo ? `a elaboração do ${nomes} para ${cauda}` : `o desenvolvimento do projeto arquitetônico para ${cauda}, compreendendo as etapas de ${nomes}`};
 }
@@ -1206,6 +1212,7 @@ function refazerTextos() { const s = sugestoes(); Object.assign(ME, s); ME._sug 
 const vminPadrao = t => { const v = t * 0.9, passo = v < 10000 ? 500 : 1000; return Math.round(v / passo) * passo; };
 function renderMontagem() {
   const bib = PD.bib.etapas;
+  ME.projeto = ME.etapas.length ? projetoCapa() : '';
   if (ME.etapas.length) { const s = sugestoes(), ant = ME._sug || {};
     for (const c of ['projeto', 'resumo_objeto', 'objeto']) { const v = String(ME[c]).trim(); if (!v || v === String(ant[c] || '').trim()) ME[c] = s[c]; }
     ME._sug = s; }
@@ -1278,7 +1285,7 @@ function renderMontagem() {
     </div></div>
     <div class="panel"><div class="hd"><h2>Carta e capa</h2><button class="btn sm ghost" onclick="refazerTextos()">refazer sugestão dos textos</button></div><div class="bd">
       <div class="row"><div class="f"><label>Saudação</label><select id="m_saud">${(tx.carta?.saudacoes || []).map(s => `<option ${ME.saudacao === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
-        <div class="f"><label>Projeto (quadro da capa)</label><textarea id="m_projeto" rows="2">${esc(ME.projeto)}</textarea></div></div>
+        <div class="f"><label>Projeto (quadro da capa — automático pelas etapas marcadas)</label><div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#f7f7f5;white-space:pre-line;min-height:38px">${esc(ME.projeto) || '<span class="mute">marque as etapas</span>'}</div></div></div>
       <div class="f"><label>Resumo (carta: "…proposta técnica e comercial para <i>resumo</i>.")</label><textarea id="m_resumo" rows="2">${esc(ME.resumo_objeto)}</textarea></div>
       <div class="f"><label>Objeto ("…serviços técnicos de arquitetura para <i>objeto</i>, conforme…")</label><textarea id="m_objeto" rows="2">${esc(ME.objeto)}</textarea></div>
       <div class="row"><div class="f"><label>Reuniões incluídas (opcional)</label><input id="m_reun" inputmode="numeric" value="${esc(String(ME.reunioes))}" placeholder="ex.: 3"></div>
@@ -1296,7 +1303,7 @@ function renderMontagem() {
   </div>`;
   const liga = (id, campo) => { const el = $('#' + id); if (el) el.oninput = () => { ME[campo] = el.value; }; };
   liga('m_cliente', 'cliente'); liga('m_contato', 'contato'); liga('m_cidade', 'cidade'); liga('m_uf', 'uf'); liga('m_at', 'area_terreno'); liga('m_ac', 'area_construida'); liga('m_tipo_outro', 'tipoOutro');
-  liga('m_projeto', 'projeto'); liga('m_resumo', 'resumo_objeto'); liga('m_objeto', 'objeto'); liga('m_reun', 'reunioes'); liga('m_vh', 'valor_hora');
+  liga('m_resumo', 'resumo_objeto'); liga('m_objeto', 'objeto'); liga('m_reun', 'reunioes'); liga('m_vh', 'valor_hora');
   liga('m_vmin', 'valor_minimo'); liga('m_ind', 'indicacao'); liga('m_prod', 'produto'); liga('m_envio', 'envio');
   if ($('#m_saud')) $('#m_saud').onchange = ev => { ME.saudacao = ev.target.value; };
   $('#m_tipo').onchange = ev => { const ant = ME.tipo; ME.tipo = ev.target.value; if (+ME.qtd_galpoes === qtdPadrao(ant)) ME.qtd_galpoes = qtdPadrao(ME.tipo); renderMontagem(); };
