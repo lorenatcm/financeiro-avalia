@@ -1094,7 +1094,7 @@ function abrirMontagem(id) {
     parcelas: (e.parcelas || []).join('\n'), junto: !!e.junto_com_anterior};
   ME = {id, numero: r.numero, status: r.status, base: d, cliente: d.cliente || '', contato: d.contato || '', cidade: d.cidade || '', uf: d.uf || '',
         tipo: tipoLista, tipoOutro: tipoLista === 'Outro' ? d.tipo_edificacao : '', area_terreno: d.area_terreno ?? '', area_construida: d.area_construida ?? '',
-        at_ni: !!d.area_terreno_nao_informada, ac_ni: !!d.area_construida_nao_informada,
+        at_ni: !!d.area_terreno_nao_informada, ac_ni: !!d.area_construida_nao_informada, qtd_galpoes: d.qtd_galpoes ?? qtdPadrao(d.tipo_edificacao),
         etapas: (d.etapas || []).map(e => e.id), excl: JSON.parse(JSON.stringify(d.selecao || {})), cfg,
         saudacao: d.saudacao || PD.bib.textos?.carta?.saudacoes?.[0] || '', projeto: d.projeto || '', resumo_objeto: d.resumo_objeto || '', objeto: d.objeto || '',
         reunioes: d.reunioes ?? '', valor_hora: d.valor_hora != null ? fmtInput(d.valor_hora) : '',
@@ -1104,9 +1104,20 @@ function abrirMontagem(id) {
 function fecharMontagem() { pEdit = null; ME = null; renderProp(); }
 
 const tipoTexto = () => (ME.tipo === 'Outro' ? ME.tipoOutro : ME.tipo).trim();
+// Galpões no singular/plural (pedido da Lorena, 16/12/2026): o texto da biblioteca fala em "galpão industrial";
+// aqui ele vira o tipo escolhido e vai para o plural quando há mais de um galpão (condomínio logístico: 2 por padrão).
+const pluralPt = s => { let para = false; return s.split(' ').map(w => { if (para || /^(de|do|da|dos|das|para|com|em)$/i.test(w)) { para = true; return w; }
+  return /ão$/i.test(w) ? w.replace(/ão$/i, 'ões') : /al$/i.test(w) ? w.replace(/al$/i, 'ais') : /[aeiouáéíóú]$/i.test(w) ? w + 's' : /[rz]$/i.test(w) ? w + 'es' : w; }).join(' '); };
+function unidadeGalpao(tipo) { const t = (tipo || '').toLowerCase().trim(); return !t ? 'galpão' : /condom/.test(t) ? 'galpão logístico' : t; }
+function trocaGalpao(txt, tipo, qtd) {
+  const u = unidadeGalpao(tipo), n = Math.max(1, Math.round(+qtd || 1));
+  const pl = n > 1 ? `${n} ${pluralPt(u)}` : u;
+  return String(txt).replace(/\b(d?)o galpão industrial/gi, (m, d) => n > 1 ? `${d}os ${pl}` : `${d}o ${u}`).replace(/galpão industrial/gi, pl);
+}
+const qtdPadrao = tipo => /condom/i.test(tipo || '') ? 2 : 1;
 function textoItem(t) {
   let s = t;
-  const tp = tipoTexto(); if (tp) s = s.replace(/galpão industrial/gi, tp.toLowerCase());
+  const tp = tipoTexto(); if (tp) s = trocaGalpao(s, tp, ME.qtd_galpoes);
   if (ME.cidade) s = s.replace(/\{cidade\}/g, ME.cidade);
   return s;
 }
@@ -1120,6 +1131,7 @@ function ajustarBib(B) {
   const E = B.etapas;
   ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E8', 'E7'].forEach((k, i) => { if (E[k]) E[k].ordem = i; });
   if (E.E4) E.E4.nome = 'Projeto Arquitetônico Legal';
+  for (const k of ['E2']) if (E[k]) E[k].nesta_etapa = (E[k].nesta_etapa || []).map(t => t.replace(/^Dimensionamento das edificações/, 'Dimensionamento do galpão industrial'));
   if (E.E1) E.E1.entregas = ['Relatório EVTL, com síntese conclusiva de viabilidade e quadro de parâmetros urbanísticos aplicáveis.'];
   if (E.E6 && !E.E8) {
     const ent = E.E6.entregas || [];
@@ -1162,7 +1174,8 @@ function sugestoes() {
   const soEstudo = ME.etapas.every(k => B[k].tipo === 'estudo');
   const nomes = listaPt(ME.etapas.map(nomeEtapaTexto));
   const curtos = ME.etapas.map(k => k === 'E1' ? 'EVTL' : B[k].nome);
-  const alvo = `${tp ? `o ${tp}` : 'o empreendimento'}${ME.cliente ? ` da ${ME.cliente.trim()}` : ''}`;
+  const n = Math.max(1, Math.round(+ME.qtd_galpoes || 1)), u = unidadeGalpao(tp), cli = ME.cliente ? ` da ${ME.cliente.trim()}` : '';
+  const alvo = !tp ? `o empreendimento${cli}` : /condom/.test(tp) ? `o ${tp}${cli}${n > 1 ? `, com ${n} ${pluralPt(u)}` : ''}` : n > 1 ? `os ${n} ${pluralPt(u)}${cli}` : `o ${tp}${cli}`;
   const local = ME.cidade ? ` no município de ${ME.cidade.trim()}${ME.uf ? '/' + ME.uf.trim().toUpperCase() : ''}` : '';
   // Área não informada (pedido da Lorena, 16/12/2026): a observação entra na descrição da proposta
   const areas = [ME.at_ni ? 'em terreno com área não informada' : ME.area_terreno ? `em terreno com área aproximada de ${m2(ME.area_terreno)}` : '',
@@ -1213,7 +1226,8 @@ function renderMontagem() {
     </div></div>
     <div class="panel"><div class="hd"><h2>Edificação</h2></div><div class="bd">
       <div class="row"><div class="f"><label>Tipo de edificação</label><select id="m_tipo"><option value="">—</option>${[...TIPOS_EDIF, 'Outro'].map(t => `<option ${ME.tipo === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-        ${ME.tipo === 'Outro' ? `<div class="f"><label>Qual?</label><input id="m_tipo_outro" value="${esc(ME.tipoOutro)}"></div>` : ''}</div>
+        ${ME.tipo === 'Outro' ? `<div class="f"><label>Qual?</label><input id="m_tipo_outro" value="${esc(ME.tipoOutro)}"></div>` : ''}
+        <div class="f" style="max-width:170px"><label>Quantidade de galpões</label><input id="m_qtd" type="number" min="1" step="1" value="${esc(String(ME.qtd_galpoes))}"></div></div>
       <div class="row"><div class="f"><label>Área do terreno (m²)</label><input id="m_at" inputmode="decimal" value="${ME.at_ni ? '' : esc(String(ME.area_terreno))}" placeholder="${ME.at_ni ? 'não informada' : 'ex.: 85.000'}" ${ME.at_ni ? 'disabled' : ''}>
           <label class="sm" style="display:flex;gap:6px;align-items:center;margin-top:6px;cursor:pointer;font-weight:normal;color:var(--ink,#231f20)">${chk(ME.at_ni, `onchange="mAreaNI('at', this.checked)"`)} Área não informada</label></div>
         <div class="f"><label>Área construída prevista (m²)</label><input id="m_ac" inputmode="decimal" value="${ME.ac_ni ? '' : esc(String(ME.area_construida))}" placeholder="${ME.ac_ni ? 'não informada' : 'ex.: 32.500'}" ${ME.ac_ni ? 'disabled' : ''}>
@@ -1266,7 +1280,8 @@ function renderMontagem() {
   liga('m_projeto', 'projeto'); liga('m_resumo', 'resumo_objeto'); liga('m_objeto', 'objeto'); liga('m_reun', 'reunioes'); liga('m_vh', 'valor_hora');
   liga('m_vmin', 'valor_minimo'); liga('m_ind', 'indicacao'); liga('m_prod', 'produto'); liga('m_envio', 'envio');
   if ($('#m_saud')) $('#m_saud').onchange = ev => { ME.saudacao = ev.target.value; };
-  $('#m_tipo').onchange = ev => { ME.tipo = ev.target.value; renderMontagem(); };
+  $('#m_tipo').onchange = ev => { const ant = ME.tipo; ME.tipo = ev.target.value; if (+ME.qtd_galpoes === qtdPadrao(ant)) ME.qtd_galpoes = qtdPadrao(ME.tipo); renderMontagem(); };
+  $('#m_qtd').onchange = ev => { ME.qtd_galpoes = Math.max(1, Math.round(+ev.target.value || 1)); renderMontagem(); };
   $('#m_cidade').onchange = () => renderMontagem();
   for (const id of ['m_at', 'm_ac']) if ($('#' + id)) $('#' + id).onchange = () => renderMontagem();
   if ($('#m_tipo_outro')) $('#m_tipo_outro').onchange = () => renderMontagem();
@@ -1289,7 +1304,7 @@ function dadosMontagem() {
   const at = ME.at_ni ? null : area(ME.area_terreno), ac = ME.ac_ni ? null : area(ME.area_construida);
   if (Number.isNaN(at) || Number.isNaN(ac)) err.push('área inválida (ex.: 85.000)');
   const bib = PD.bib.etapas.etapas; const antigas = Object.fromEntries((ME.base.etapas || []).map(e => [e.id, e]));
-  const tp = tipoTexto(); const comTipo = t => tp ? t.replace(/galpão industrial/gi, tp.toLowerCase()) : t;
+  const tp = tipoTexto(); const comTipo = t => tp ? trocaGalpao(t, tp, ME.qtd_galpoes) : t;
   const etapas = ME.etapas.map(k => { const c = cfgDe(k), jt = juntoAtivo(k); const o = {...(antigas[k] || {}), id: k};
     for (const [s] of SECOES_ETAPA) o[s] = (bib[k][s] || []).filter((_, i) => !exclDe(k, s).includes(i)).map(comTipo);
     o.prazo_dias = +c.prazo > 0 ? Math.round(+c.prazo) : null;
@@ -1306,7 +1321,7 @@ function dadosMontagem() {
   return {err, dados: {cliente: ME.cliente.trim(), contato: ME.contato.trim() || null, cidade: ME.cidade.trim() || null, uf: ME.uf.trim().toUpperCase() || null,
     local: ME.cidade.trim() ? `${ME.cidade.trim()}${ME.uf.trim() ? ' / ' + ME.uf.trim().toUpperCase() : ''}` : null,
     tipo_edificacao: tp || null, area_terreno: at, area_construida: ac,
-    area_terreno_nao_informada: ME.at_ni || undefined, area_construida_nao_informada: ME.ac_ni || undefined, etapas,
+    qtd_galpoes: Math.max(1, Math.round(+ME.qtd_galpoes || 1)), area_terreno_nao_informada: ME.at_ni || undefined, area_construida_nao_informada: ME.ac_ni || undefined, etapas,
     documentos: ME.etapas.length ? docsCalc().filter(t => !exD.includes(t)) : null,
     fora_de_escopo: ME.etapas.length ? foraCalc().filter(f => f.fixo || !exF.includes(f.chave)).map(f => f.texto) : null,
     saudacao: ME.saudacao || null, projeto: ME.projeto.trim() || null, resumo_objeto: ME.resumo_objeto.trim() || null, objeto: ME.objeto.trim() || null,
@@ -1357,7 +1372,7 @@ const W = (() => {
     const tem = k => sel.some(e => e.id === k);
     const tp = (d.tipo_edificacao || '').toLowerCase();
     const sub_ = (s, extra = {}) => String(s).replace(/\{(\w+)\}/g, (m, k) => extra[k] ?? (d[k] != null ? d[k] : m))
-      .replace(/galpão industrial/gi, x => tp || x).replace(/\{cidade\}/g, d.cidade || '');
+      .replace(/[^]*/, x => tp ? trocaGalpao(x, tp, d.qtd_galpoes) : x).replace(/\{cidade\}/g, d.cidade || '');
     const ent = soEstudo ? 'estudo' : 'projeto', Ent = soEstudo ? 'Estudo' : 'Projeto Arquitetônico';
     const vars = {entregavel: ent, Entregavel: Ent, cliente: d.cliente, cidade: d.cidade || '', validade_dias: T.validade_dias, validade_extenso: EXT[T.validade_dias] || String(T.validade_dias),
       formatos_entrega: soEstudo ? T.entrega_padrao.formatos_estudo : T.entrega_padrao.formatos, meio_entrega: T.entrega_padrao.meio,
