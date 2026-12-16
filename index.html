@@ -1156,6 +1156,12 @@ function ajustarBib(B) {
       remove_fora_escopo: [], troca_fora_escopo: {executivo: 'Detalhamentos executivos;'}};
     E.E8.ordem = E.E6.ordem + 0.5;
   }
+  if (E.E6) E.E6.entregas = ['Implantação geral e planta geral de situação;', 'Plantas dos pavimentos das edificações;', 'Planta de cobertura;',
+    'Cortes longitudinais e transversais (mínimo de 2 por edificação);', 'Todas as fachadas de cada edificação;', 'Planta de paletização;',
+    'Indicação de cercamentos, portão de acesso, defensa metálica e linha de vida do empreendimento;', 'Layout da portaria;', 'Layout dos vestiários;', 'Layout do refeitório;',
+    'Informações e especificação dos materiais de fachada (alvenaria, telha metálica – cor, espessura e sentido de montagem –, pergolado, etc.);',
+    'Detalhe de escadas e guarda-corpos;', 'Detalhamento típico dos acessos dos galpões;', 'Resultantes das compatibilizações.'];
+  if (E.E8) E.E8.entregas = (E.E8.entregas || []).filter(t => !/^Detalhe das escadas/i.test(t));
   return B;
 }
 const cfgDe = k => (ME.cfg[k] ||= {prazo: '', extra: '', preco: '', parcelas: (PD.bib.etapas.etapas[k].parcelas_sugeridas || []).join('\n'),
