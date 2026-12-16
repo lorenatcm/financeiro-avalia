@@ -936,7 +936,7 @@ async function carregarProp() {
     const nomeCli = Object.fromEntries(fatCli.map(c => [c.id, c.nome]));
     for (const c of contratos) c.cliente = nomeCli[c.cliente_id] || '?';
     const B = Object.fromEntries(bib.map(x => [x.chave, x.conteudo]));
-    PD = {props, rasc, pedWord, bib: B.etapas ? {etapas: ajustarBib(B.etapas), textos: B.textos} : null, contratos: Object.fromEntries(contratos.map(c => [c.id, c])),
+    PD = {props, rasc, pedWord, bib: B.etapas ? {etapas: ajustarBib(B.etapas), textos: ajustarTextos(B.textos)} : null, contratos: Object.fromEntries(contratos.map(c => [c.id, c])),
           fatClientes: fatCli.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
           anos: [...new Set(props.map(p => p.ano))].sort((a, b) => b - a)};
     if (!pAno || !PD.anos.includes(pAno)) pAno = PD.anos.includes(+hoje().slice(0, 4)) ? +hoje().slice(0, 4) : (PD.anos[0] || +hoje().slice(0, 4));
@@ -1094,7 +1094,7 @@ function abrirMontagem(id) {
     parcelas: (e.parcelas || []).join('\n'), junto: !!e.junto_com_anterior, tramitacao: !!e.tramitacao};
   ME = {id, numero: r.numero, status: r.status, base: d, cliente: d.cliente || '', contato: d.contato || '', cidade: d.cidade || '', uf: d.uf || '',
         tipo: tipoLista, tipoOutro: tipoLista === 'Outro' ? d.tipo_edificacao : '', area_terreno: d.area_terreno ?? '', area_construida: d.area_construida ?? '',
-        at_ni: !!d.area_terreno_nao_informada, ac_ni: !!d.area_construida_nao_informada, codigo_estudo: d.codigo_estudo || '',
+        at_ni: !!d.area_terreno_nao_informada, ac_ni: !!d.area_construida_nao_informada, codigo_estudo: d.codigo_estudo || '', rvt: !!d.entrega_rvt,
         etapas: (d.etapas || []).map(e => e.id), excl: JSON.parse(JSON.stringify(d.selecao || {})), cfg,
         saudacao: d.saudacao || PD.bib.textos?.carta?.saudacoes?.[0] || '', projeto: d.projeto || '', resumo_objeto: d.resumo_objeto || '', objeto: d.objeto || '',
         reunioes: d.reunioes ?? '', valor_hora: d.valor_hora != null ? fmtInput(d.valor_hora) : '',
@@ -1127,6 +1127,15 @@ const etapasOrdem = () => Object.entries(PD.bib.etapas.etapas).sort((a, b) => (a
 // prop.biblioteca, e como o Word agora é montado aqui, os ajustes valem a partir do carregamento.
 // - Projeto Legal → "Projeto Arquitetônico Legal"; entrega do EVTL com descritivo completo
 // - Projeto Executivo separado em "Projeto Arquitetônico Executivo" (E6) e "Detalhamentos Executivos" (E8)
+// Observações gerais revisadas (pedido da Lorena, 16/12/2026)
+function ajustarTextos(T) {
+  if (!T) return T;
+  T.observacoes = (T.observacoes || []).map(o => ({...o, texto: o.texto
+    .replace('Caso haja solicitação de alteração de {entregavel}', 'Caso haja solicitação de alteração significativa de {entregavel}')
+    .replace('em sites, revistas,', 'em sites, mídias sociais, revistas,')
+    .replace('além do pagamento de 40% do valor', 'além do pagamento de 60% do valor')}));
+  return T;
+}
 function ajustarBib(B) {
   const E = B.etapas;
   ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E8', 'E7'].forEach((k, i) => { if (E[k]) E[k].ordem = i; });
@@ -1291,6 +1300,9 @@ function renderMontagem() {
       <div class="row"><div class="f"><label>Reuniões incluídas (opcional)</label><input id="m_reun" inputmode="numeric" value="${esc(String(ME.reunioes))}" placeholder="ex.: 3"></div>
         <div class="f"><label>Valor da hora técnica em reunião extra (R$)</label><input id="m_vh" inputmode="decimal" value="${esc(ME.valor_hora)}" placeholder="ex.: 400,00"></div></div>
     </div></div>
+    <div class="panel"><div class="hd"><h2>Observações gerais</h2></div><div class="bd">
+      <label class="sm" style="display:flex;gap:8px;align-items:center;cursor:pointer">${chk(ME.rvt, `onchange="ME.rvt=this.checked"`)}<span>Entrega também em RVT (Revit): "…entregue em meio digital (RVT/DWG/PDF)…"</span></label>
+    </div></div>
     <div class="panel"><div class="hd"><h2>Depois de enviar ao cliente</h2></div><div class="bd">
       <p class="sm mute" style="margin-top:0">Para a lista de propostas (não vão no Word). Quando você salvar o PDF em PROPOSTAS no OneDrive com o número ${esc(ME.numero)} no nome, ela é registrada sozinha em até 1 hora, com a data do PDF. Ou registre agora pelo botão.</p>
       <div class="row3"><div class="f"><label>Valor mínimo (R$)</label><input id="m_vmin" inputmode="decimal" value="${esc(ME.valor_minimo)}" placeholder="${somaPreco ? 'em branco: ' + brl(vminPadrao(somaPreco)) : 'em branco: total − 10%'}"></div>
@@ -1347,7 +1359,7 @@ function dadosMontagem() {
   return {err, dados: {cliente: ME.cliente.trim(), contato: ME.contato.trim() || null, cidade: ME.cidade.trim() || null, uf: ME.uf.trim().toUpperCase() || null,
     local: ME.cidade.trim() ? `${ME.cidade.trim()}${ME.uf.trim() ? ' / ' + ME.uf.trim().toUpperCase() : ''}` : null,
     tipo_edificacao: tp || null, area_terreno: at, area_construida: ac,
-    codigo_estudo: String(ME.codigo_estudo || '').trim() || null, area_terreno_nao_informada: ME.at_ni || undefined, area_construida_nao_informada: ME.ac_ni || undefined, etapas,
+    codigo_estudo: String(ME.codigo_estudo || '').trim() || null, entrega_rvt: ME.rvt || undefined, area_terreno_nao_informada: ME.at_ni || undefined, area_construida_nao_informada: ME.ac_ni || undefined, etapas,
     documentos: ME.etapas.length ? docsCalc().filter(t => !exD.includes(t)) : null,
     fora_de_escopo: ME.etapas.length ? foraCalc().filter(f => f.fixo || !exF.includes(f.chave)).map(f => f.texto) : null,
     saudacao: ME.saudacao || null, projeto: ME.projeto.trim() || null, resumo_objeto: ME.resumo_objeto.trim() || null, objeto: ME.objeto.trim() || null,
@@ -1401,7 +1413,7 @@ const W = (() => {
       .replace(/[^]*/, x => tp ? trocaGalpao(x, tp) : x).replace(/\{cidade\}/g, d.cidade || '');
     const ent = soEstudo ? 'estudo' : 'projeto', Ent = soEstudo ? 'Estudo' : 'Projeto Arquitetônico';
     const vars = {entregavel: ent, Entregavel: Ent, cliente: d.cliente, cidade: d.cidade || '', validade_dias: T.validade_dias, validade_extenso: EXT[T.validade_dias] || String(T.validade_dias),
-      formatos_entrega: soEstudo ? T.entrega_padrao.formatos_estudo : T.entrega_padrao.formatos, meio_entrega: T.entrega_padrao.meio,
+      formatos_entrega: (d.entrega_rvt ? 'RVT/' : '') + (soEstudo ? T.entrega_padrao.formatos_estudo : T.entrega_padrao.formatos), meio_entrega: T.entrega_padrao.meio,
       reunioes: d.reunioes, valor_hora: d.valor_hora != null ? reais(d.valor_hora) : '', codigo_estudo: d.codigo_estudo || ''};
     const hoje_ = hoje();
     const CLI = d.cliente.toLocaleUpperCase('pt-BR');
