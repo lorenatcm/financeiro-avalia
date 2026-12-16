@@ -1091,7 +1091,7 @@ function abrirMontagem(id) {
   const tipoLista = TIPOS_EDIF.includes(d.tipo_edificacao) ? d.tipo_edificacao : (d.tipo_edificacao ? 'Outro' : '');
   const cfg = {};
   for (const e of d.etapas || []) cfg[e.id] = {prazo: e.prazo_dias ?? '', extra: e.prazo_extra_dias ?? '', preco: e.preco != null ? fmtInput(e.preco) : '',
-    parcelas: (e.parcelas || []).join('\n'), junto: !!e.junto_com_anterior};
+    parcelas: (e.parcelas || []).join('\n'), junto: !!e.junto_com_anterior, tramitacao: !!e.tramitacao};
   ME = {id, numero: r.numero, status: r.status, base: d, cliente: d.cliente || '', contato: d.contato || '', cidade: d.cidade || '', uf: d.uf || '',
         tipo: tipoLista, tipoOutro: tipoLista === 'Outro' ? d.tipo_edificacao : '', area_terreno: d.area_terreno ?? '', area_construida: d.area_construida ?? '',
         at_ni: !!d.area_terreno_nao_informada, ac_ni: !!d.area_construida_nao_informada, qtd_galpoes: d.qtd_galpoes ?? qtdPadrao(d.tipo_edificacao),
@@ -1164,6 +1164,7 @@ function docsCalc() {
 }
 function foraCalc() {
   const bib = PD.bib.etapas; const remove = new Set(), troca = {};
+  if (ME.etapas.includes('E4') && cfgDe('E4').tramitacao) remove.add('tramitacao');
   for (const [k, e] of etapasOrdem()) if (ME.etapas.includes(k)) { (e.remove_fora_escopo || []).forEach(c => remove.add(c)); Object.assign(troca, e.troca_fora_escopo || {}); }
   return bib.fora_de_escopo.filter(f => !remove.has(f.chave)).map(f => ({chave: f.chave, texto: troca[f.chave] || f.texto, fixo: f.chave === 'final'}));
 }
@@ -1243,6 +1244,9 @@ function renderMontagem() {
           ${on ? SECOES_ETAPA.filter(([s]) => (e[s] || []).length).map(([s, rot]) => `<div style="margin:8px 0 0 26px"><div class="mute sm" style="margin-bottom:4px">${rot}</div>
             ${e[s].map((t, i) => `<label class="sm" style="display:flex;gap:8px;align-items:flex-start;margin:3px 0;cursor:pointer">${chk(!exclDe(k, s).includes(i), `onchange="mItem('${k}','${s}',${i},this.checked)"`)}<span>${esc(textoItem(t))}</span></label>`).join('')}</div>`).join('') : ''}
           ${on ? `<div style="margin:10px 0 0 26px">
+            ${k === 'E4' ? `<div class="sm" style="margin-bottom:8px"><div class="mute" style="margin-bottom:4px">Prefeitura</div>
+              <label style="display:flex;gap:8px;margin:3px 0;cursor:pointer"><input type="radio" name="m_tram" ${!c.tramitacao ? 'checked' : ''} onchange="mCfg('E4','tramitacao',false,true)" style="width:auto;margin:0"><span>Apenas revisão conforme os comunique-se da Prefeitura (protocolo e tramitação pelo cliente)</span></label>
+              <label style="display:flex;gap:8px;margin:3px 0;cursor:pointer"><input type="radio" name="m_tram" ${c.tramitacao ? 'checked' : ''} onchange="mCfg('E4','tramitacao',true,true)" style="width:auto;margin:0"><span>Protocolo e tramitação na Prefeitura, além da revisão conforme os comunique-se</span></label></div>` : ''}
             ${k === 'E2' && ME.etapas.includes('E1') ? `<label class="sm" style="display:flex;gap:8px;margin-bottom:6px;cursor:pointer">${chk(c.junto, `onchange="mCfg('E2','junto',this.checked,true)"`)}<span>Junto com o EVTL num item só (mesmo valor e parcelas, correm em paralelo)</span></label>` : ''}
             <div class="row3"><div class="f"><label>Prazo (dias) *</label><input inputmode="numeric" value="${esc(String(c.prazo))}" oninput="mCfg('${k}','prazo',this.value)"></div>
               ${e.prazo_formato === 'com_extra' ? `<div class="f"><label>+ dias ${esc(e.prazo_extra_rotulo || '')}</label><input inputmode="numeric" value="${esc(String(c.extra))}" oninput="mCfg('${k}','extra',this.value)"></div>` : ''}
@@ -1312,6 +1316,7 @@ function dadosMontagem() {
     o.prazo_dias = +c.prazo > 0 ? Math.round(+c.prazo) : null;
     o.prazo_extra_dias = bib[k].prazo_formato === 'com_extra' && +c.extra > 0 ? Math.round(+c.extra) : null;
     o.junto_com_anterior = jt || undefined;
+    if (k === 'E4') o.tramitacao = !!c.tramitacao;
     o.preco = jt ? null : (String(c.preco).trim() ? parseValor(c.preco) : null);
     o.parcelas = (jt ? cfgDe('E1').parcelas : c.parcelas).split('\n').map(x => x.trim()).filter(Boolean);
     if (k === 'E2') o.alternativa = ME.etapas.includes('E1') ? 0 : 1;
@@ -1422,7 +1427,9 @@ const W = (() => {
       num[e.id] = `4.${i + 1}`;
       if (i) x += vazio();
       x += negrito(`4.${i + 1}  ${e.b.nome}`);
-      for (let t of e.b.descricao || []) {
+      const TRAM = ['Estão incluídas nesta etapa as adequações de projeto necessárias ao atendimento dos comunique-se emitidos pela Prefeitura local durante a análise do processo. O protocolo e o acompanhamento da tramitação ficam a cargo do Contratante.',
+                    'Estão incluídos nesta etapa o protocolo do processo na Prefeitura local, o acompanhamento da tramitação e as adequações de projeto necessárias ao atendimento dos comunique-se emitidos durante a análise do processo.'];
+      for (let t of (e.id === 'E4' ? [(e.b.descricao || [])[0], TRAM[e.tramitacao ? 1 : 0]].filter(Boolean) : e.b.descricao || [])) {
         t = t.replace(/\[([^\]|]*)\|([^\]]*)\]/g, (m, a, b) => ((e.alternativa ?? 0) === 1 ? b : a).trim())
              .replace(/\[([^\]]*)\]\s?/g, (m, a) => (e.id === 'E3' && d.codigo_estudo) || (e.id === 'E6' && tem('E5')) ? a + ' ' : '');
         x += p(sub_(t, vars).replace(/\s{2,}/g, ' '));
