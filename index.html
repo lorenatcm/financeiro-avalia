@@ -1093,6 +1093,7 @@ function abrirMontagem(id) {
     parcelas: (e.parcelas || []).join('\n'), junto: !!e.junto_com_anterior};
   ME = {id, numero: r.numero, status: r.status, base: d, cliente: d.cliente || '', contato: d.contato || '', cidade: d.cidade || '', uf: d.uf || '',
         tipo: tipoLista, tipoOutro: tipoLista === 'Outro' ? d.tipo_edificacao : '', area_terreno: d.area_terreno ?? '', area_construida: d.area_construida ?? '',
+        at_ni: !!d.area_terreno_nao_informada, ac_ni: !!d.area_construida_nao_informada,
         etapas: (d.etapas || []).map(e => e.id), excl: JSON.parse(JSON.stringify(d.selecao || {})), cfg,
         saudacao: d.saudacao || PD.bib.textos?.carta?.saudacoes?.[0] || '', projeto: d.projeto || '', resumo_objeto: d.resumo_objeto || '', objeto: d.objeto || '',
         reunioes: d.reunioes ?? '', valor_hora: d.valor_hora != null ? fmtInput(d.valor_hora) : '',
@@ -1134,19 +1135,23 @@ function sugestoes() {
   const curtos = ME.etapas.map(k => k === 'E1' ? 'EVTL' : B[k].nome);
   const alvo = `${tp ? `o ${tp}` : 'o empreendimento'}${ME.cliente ? ` da ${ME.cliente.trim()}` : ''}`;
   const local = ME.cidade ? ` no município de ${ME.cidade.trim()}${ME.uf ? '/' + ME.uf.trim().toUpperCase() : ''}` : '';
-  const areas = [ME.area_terreno ? `em terreno com área aproximada de ${m2(ME.area_terreno)}` : '', ME.area_construida ? `com área construída prevista de ${m2(ME.area_construida)}` : ''].filter(Boolean).join(', ');
+  // Área não informada (pedido da Lorena, 16/12/2026): a observação entra na descrição da proposta
+  const areas = [ME.at_ni ? 'em terreno com área não informada' : ME.area_terreno ? `em terreno com área aproximada de ${m2(ME.area_terreno)}` : '',
+                 ME.ac_ni ? 'com área construída prevista não informada' : ME.area_construida ? `com área construída prevista de ${m2(ME.area_construida)}` : ''].filter(Boolean).join(', ');
   const cauda = `${alvo}${areas ? ', ' + areas : ''}${local ? (areas ? ',' : '') + local : ''}`;
   return {projeto: soEstudo ? listaPt(curtos) : `Projeto arquitetônico\n${listaPt(curtos)}`,
           resumo_objeto: soEstudo ? `o ${nomes} para ${cauda}` : `o desenvolvimento do projeto arquitetônico para ${cauda}, compreendendo as etapas de ${nomes}`,
           objeto: soEstudo ? `a elaboração do ${nomes} para ${cauda}` : `o desenvolvimento do projeto arquitetônico para ${cauda}, compreendendo as etapas de ${nomes}`};
 }
-function refazerTextos() { Object.assign(ME, sugestoes()); renderMontagem(); }
+function refazerTextos() { const s = sugestoes(); Object.assign(ME, s); ME._sug = s; renderMontagem(); }
 
 // Valor mínimo padrão (regra da Lorena, 02/12/2026): total − 10%, arredondado para o mais próximo (mil; abaixo de 10 mil, 500)
 const vminPadrao = t => { const v = t * 0.9, passo = v < 10000 ? 500 : 1000; return Math.round(v / passo) * passo; };
 function renderMontagem() {
   const bib = PD.bib.etapas;
-  if (ME.etapas.length) { const s = sugestoes(); for (const c of ['projeto', 'resumo_objeto', 'objeto']) if (!String(ME[c]).trim()) ME[c] = s[c]; }
+  if (ME.etapas.length) { const s = sugestoes(), ant = ME._sug || {};
+    for (const c of ['projeto', 'resumo_objeto', 'objeto']) { const v = String(ME[c]).trim(); if (!v || v === String(ant[c] || '').trim()) ME[c] = s[c]; }
+    ME._sug = s; }
   const clientes = [...new Set([...PD.props.map(p => p.cliente), ...PD.fatClientes.map(c => c.nome)].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const chk = (on, attrs) => `<input type="checkbox" ${on ? 'checked' : ''} ${attrs}>`;
   const docs = docsCalc(), fora = foraCalc();
@@ -1180,8 +1185,11 @@ function renderMontagem() {
     <div class="panel"><div class="hd"><h2>Edificação</h2></div><div class="bd">
       <div class="row"><div class="f"><label>Tipo de edificação</label><select id="m_tipo"><option value="">—</option>${[...TIPOS_EDIF, 'Outro'].map(t => `<option ${ME.tipo === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
         ${ME.tipo === 'Outro' ? `<div class="f"><label>Qual?</label><input id="m_tipo_outro" value="${esc(ME.tipoOutro)}"></div>` : ''}</div>
-      <div class="row"><div class="f"><label>Área do terreno (m²)</label><input id="m_at" inputmode="decimal" value="${esc(String(ME.area_terreno))}" placeholder="ex.: 85.000"></div>
-        <div class="f"><label>Área construída prevista (m²)</label><input id="m_ac" inputmode="decimal" value="${esc(String(ME.area_construida))}" placeholder="ex.: 32.500"></div></div>
+      <div class="row"><div class="f"><label>Área do terreno (m²)</label><input id="m_at" inputmode="decimal" value="${ME.at_ni ? '' : esc(String(ME.area_terreno))}" placeholder="${ME.at_ni ? 'não informada' : 'ex.: 85.000'}" ${ME.at_ni ? 'disabled' : ''}>
+          <label class="sm" style="display:flex;gap:6px;align-items:center;margin-top:6px;cursor:pointer;font-weight:normal">${chk(ME.at_ni, `onchange="mAreaNI('at', this.checked)"`)} Área não informada</label></div>
+        <div class="f"><label>Área construída prevista (m²)</label><input id="m_ac" inputmode="decimal" value="${ME.ac_ni ? '' : esc(String(ME.area_construida))}" placeholder="${ME.ac_ni ? 'não informada' : 'ex.: 32.500'}" ${ME.ac_ni ? 'disabled' : ''}>
+          <label class="sm" style="display:flex;gap:6px;align-items:center;margin-top:6px;cursor:pointer;font-weight:normal">${chk(ME.ac_ni, `onchange="mAreaNI('ac', this.checked)"`)} Área não informada</label></div></div>
+      <div class="mute sm">Quando marcar "Área não informada", a observação entra na descrição da proposta (resumo e objeto).</div>
     </div></div>
     <div class="panel"><div class="hd"><h2>Escopo, prazo e valor</h2><span class="mute sm">Marque as etapas; os itens já vêm marcados — desmarque o que não entra.</span></div><div class="bd">
       ${etapasOrdem().map(([k, e]) => { const on = ME.etapas.includes(k); const c = on ? cfgDe(k) : null; const jt = on && juntoAtivo(k); return `
@@ -1231,6 +1239,7 @@ function renderMontagem() {
   if ($('#m_saud')) $('#m_saud').onchange = ev => { ME.saudacao = ev.target.value; };
   $('#m_tipo').onchange = ev => { ME.tipo = ev.target.value; renderMontagem(); };
   $('#m_cidade').onchange = () => renderMontagem();
+  for (const id of ['m_at', 'm_ac']) if ($('#' + id)) $('#' + id).onchange = () => renderMontagem();
   if ($('#m_tipo_outro')) $('#m_tipo_outro').onchange = () => renderMontagem();
 }
 function mEtapa(k, on) {
@@ -1239,6 +1248,7 @@ function mEtapa(k, on) {
   const ordem = Object.keys(PD.bib.etapas.etapas); ME.etapas.sort((a, b) => ordem.indexOf(a) - ordem.indexOf(b));
   renderMontagem();
 }
+function mAreaNI(q, on) { ME[q + '_ni'] = on; if (on) ME[q === 'at' ? 'area_terreno' : 'area_construida'] = ''; renderMontagem(); }
 function mCfg(k, campo, v, redesenha) { cfgDe(k)[campo] = v; if (redesenha) renderMontagem(); }
 function mItem(k, s, i, on) { const L = exclDe(k, s); const p = L.indexOf(i); if (on && p >= 0) L.splice(p, 1); if (!on && p < 0) L.push(i); }
 function mLista(tipo, v, on) { const L = exclDe('_geral', tipo); const p = L.indexOf(v); if (on && p >= 0) L.splice(p, 1); if (!on && p < 0) L.push(v); }
@@ -1247,7 +1257,7 @@ function dadosMontagem() {
   const err = [];
   if (!ME.cliente.trim()) err.push('cliente');
   const area = v => { const s = String(v ?? '').trim(); if (!s) return null; const n = +s.replace(/\./g, '').replace(',', '.'); return isNaN(n) || n <= 0 ? NaN : n; };
-  const at = area(ME.area_terreno), ac = area(ME.area_construida);
+  const at = ME.at_ni ? null : area(ME.area_terreno), ac = ME.ac_ni ? null : area(ME.area_construida);
   if (Number.isNaN(at) || Number.isNaN(ac)) err.push('área inválida (ex.: 85.000)');
   const bib = PD.bib.etapas.etapas; const antigas = Object.fromEntries((ME.base.etapas || []).map(e => [e.id, e]));
   const tp = tipoTexto(); const comTipo = t => tp ? t.replace(/galpão industrial/gi, tp.toLowerCase()) : t;
@@ -1266,7 +1276,8 @@ function dadosMontagem() {
   if (vmin != null && !(+vmin > 0)) err.push('valor mínimo inválido');
   return {err, dados: {cliente: ME.cliente.trim(), contato: ME.contato.trim() || null, cidade: ME.cidade.trim() || null, uf: ME.uf.trim().toUpperCase() || null,
     local: ME.cidade.trim() ? `${ME.cidade.trim()}${ME.uf.trim() ? ' / ' + ME.uf.trim().toUpperCase() : ''}` : null,
-    tipo_edificacao: tp || null, area_terreno: at, area_construida: ac, etapas,
+    tipo_edificacao: tp || null, area_terreno: at, area_construida: ac,
+    area_terreno_nao_informada: ME.at_ni || undefined, area_construida_nao_informada: ME.ac_ni || undefined, etapas,
     documentos: ME.etapas.length ? docsCalc().filter(t => !exD.includes(t)) : null,
     fora_de_escopo: ME.etapas.length ? foraCalc().filter(f => f.fixo || !exF.includes(f.chave)).map(f => f.texto) : null,
     saudacao: ME.saudacao || null, projeto: ME.projeto.trim() || null, resumo_objeto: ME.resumo_objeto.trim() || null, objeto: ME.objeto.trim() || null,
@@ -1284,6 +1295,8 @@ async function salvarMontagem(btn, quieto) {
 async function gerarWord(btn) {
   const {err, dados} = dadosMontagem();
   if (!dados.cidade) err.push('cidade');
+  if (dados.area_terreno == null && !dados.area_terreno_nao_informada) err.push('área do terreno (ou marque "Área não informada")');
+  if (dados.area_construida == null && !dados.area_construida_nao_informada) err.push('área construída (ou marque "Área não informada")');
   if (!dados.etapas.length) err.push('ao menos uma etapa');
   dados.etapas.forEach(e => { const n = PD.bib.etapas.etapas[e.id].nome_curto;
     if (!e.prazo_dias) err.push(`prazo de ${n}`);
