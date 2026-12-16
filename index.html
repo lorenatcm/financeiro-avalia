@@ -1160,7 +1160,8 @@ function ajustarBib(B) {
     'Cortes longitudinais e transversais (mínimo de 2 por edificação);', 'Todas as fachadas de cada edificação;', 'Planta de paletização;',
     'Indicação de cercamentos, portão de acesso, defensa metálica e linha de vida do empreendimento;', 'Layout da portaria;', 'Layout dos vestiários;', 'Layout do refeitório;',
     'Informações e especificação dos materiais de fachada (alvenaria, telha metálica – cor, espessura e sentido de montagem –, pergolado, etc.);',
-    'Detalhe de escadas e guarda-corpos;', 'Detalhamento típico dos acessos dos galpões;', 'Resultantes das compatibilizações.'];
+    'Detalhe de escadas e guarda-corpos;', 'Detalhamento típico dos acessos dos galpões;', 'Resultantes das compatibilizações;', 'Memorial descritivo das edificações;', 'Planilha de quantitativos para orçamento de obra.'];
+  if (E.E6) E.E6.remove_fora_escopo = [...new Set([...(E.E6.remove_fora_escopo || []), 'quantitativo'])];
   if (E.E8) E.E8.entregas = (E.E8.entregas || []).filter(t => !/^Detalhe das escadas/i.test(t));
   return B;
 }
