@@ -1094,7 +1094,7 @@ function abrirMontagem(id) {
     parcelas: (e.parcelas || []).join('\n'), junto: !!e.junto_com_anterior, tramitacao: !!e.tramitacao};
   ME = {id, numero: r.numero, status: r.status, base: d, cliente: d.cliente || '', contato: d.contato || '', cidade: d.cidade || '', uf: d.uf || '',
         tipo: tipoLista, tipoOutro: tipoLista === 'Outro' ? d.tipo_edificacao : '', area_terreno: d.area_terreno ?? '', area_construida: d.area_construida ?? '',
-        at_ni: !!d.area_terreno_nao_informada, ac_ni: !!d.area_construida_nao_informada, codigo_estudo: d.codigo_estudo || '', rvt: !!d.entrega_rvt,
+        at_ni: !!d.area_terreno_nao_informada, ac_ni: !!d.area_construida_nao_informada, codigo_estudo: d.codigo_estudo || '', rvt: !!d.entrega_rvt, seguro: !!d.seguro_rc,
         etapas: (d.etapas || []).map(e => e.id), excl: JSON.parse(JSON.stringify(d.selecao || {})), cfg,
         saudacao: d.saudacao || PD.bib.textos?.carta?.saudacoes?.[0] || '', projeto: d.projeto || '', resumo_objeto: d.resumo_objeto || '', objeto: d.objeto || '',
         reunioes: d.reunioes ?? '', valor_hora: d.valor_hora != null ? fmtInput(d.valor_hora) : '',
@@ -1302,6 +1302,7 @@ function renderMontagem() {
     </div></div>
     <div class="panel"><div class="hd"><h2>Observações gerais</h2></div><div class="bd">
       <label class="sm" style="display:flex;gap:8px;align-items:center;cursor:pointer">${chk(ME.rvt, `onchange="ME.rvt=this.checked"`)}<span>Entrega também em RVT (Revit): "…entregue em meio digital (RVT/DWG/PDF)…"</span></label>
+      <label class="sm" style="display:flex;gap:8px;align-items:center;cursor:pointer;margin-top:6px">${chk(ME.seguro, `onchange="ME.seguro=this.checked"`)}<span>Seguro de Responsabilidade Civil: "Possuímos Seguro de Responsabilidade Civil Profissional junto à empresa RCPRO, renovado anualmente;"</span></label>
     </div></div>
     <div class="panel"><div class="hd"><h2>Depois de enviar ao cliente</h2></div><div class="bd">
       <p class="sm mute" style="margin-top:0">Para a lista de propostas (não vão no Word). Quando você salvar o PDF em PROPOSTAS no OneDrive com o número ${esc(ME.numero)} no nome, ela é registrada sozinha em até 1 hora, com a data do PDF. Ou registre agora pelo botão.</p>
@@ -1359,7 +1360,7 @@ function dadosMontagem() {
   return {err, dados: {cliente: ME.cliente.trim(), contato: ME.contato.trim() || null, cidade: ME.cidade.trim() || null, uf: ME.uf.trim().toUpperCase() || null,
     local: ME.cidade.trim() ? `${ME.cidade.trim()}${ME.uf.trim() ? ' / ' + ME.uf.trim().toUpperCase() : ''}` : null,
     tipo_edificacao: tp || null, area_terreno: at, area_construida: ac,
-    codigo_estudo: String(ME.codigo_estudo || '').trim() || null, entrega_rvt: ME.rvt || undefined, area_terreno_nao_informada: ME.at_ni || undefined, area_construida_nao_informada: ME.ac_ni || undefined, etapas,
+    codigo_estudo: String(ME.codigo_estudo || '').trim() || null, entrega_rvt: ME.rvt || undefined, seguro_rc: ME.seguro || undefined, area_terreno_nao_informada: ME.at_ni || undefined, area_construida_nao_informada: ME.ac_ni || undefined, etapas,
     documentos: ME.etapas.length ? docsCalc().filter(t => !exD.includes(t)) : null,
     fora_de_escopo: ME.etapas.length ? foraCalc().filter(f => f.fixo || !exF.includes(f.chave)).map(f => f.texto) : null,
     saudacao: ME.saudacao || null, projeto: ME.projeto.trim() || null, resumo_objeto: ME.resumo_objeto.trim() || null, objeto: ME.objeto.trim() || null,
@@ -1536,7 +1537,8 @@ const W = (() => {
       ? `Estão incluídas nesta proposta as horas técnicas referentes a ${nR}${EXT_N[nR] ? ` (${EXT_N[nR]})` : ''} ${nR === 1 ? 'reunião' : 'reuniões'} de alinhamento do ${ent} com o Contratante, presenciais ou on-line, agendadas de comum acordo ao longo do desenvolvimento das etapas contratadas. ` +
         (vh ? `Reuniões adicionais às previstas, solicitadas pelo Contratante, serão cobradas à parte, com base no valor da hora técnica da arquiteta de ${vh} (por hora de reunião);` : 'Reuniões adicionais às previstas, solicitadas pelo Contratante, serão objeto de orçamento à parte;')
       : vh ? `Caso seja solicitada pelo Contratante a participação da arquiteta em reuniões de alinhamento do ${ent}, estas serão cobradas à parte, com base no valor da hora técnica de ${vh} (por hora de reunião);` : '';
-    x += lista(T.observacoes.flatMap(o => o.se === 'reunioes' ? (txtReunioes ? [txtReunioes] : []) : [sub_(o.texto, vars)]));
+    const SEGURO = 'Possuímos Seguro de Responsabilidade Civil Profissional junto à empresa RCPRO, renovado anualmente;';
+    x += lista(T.observacoes.flatMap(o => o.se === 'reunioes' ? (txtReunioes ? [txtReunioes] : []) : /taxas de RRT/.test(o.texto) && d.seguro_rc ? [sub_(o.texto, vars), SEGURO] : [sub_(o.texto, vars)]));
 
     // 11. Validade
     x += vazio() + titulo(11, 'Validade da Proposta') + p(sub_(T.validade, vars));
