@@ -1517,7 +1517,14 @@ const W = (() => {
 
     // 10. Observações
     x += vazio() + titulo(10, 'Observações Gerais');
-    x += lista(T.observacoes.filter(o => !o.se || d[o.se]).map(o => sub_(o.texto, vars)));
+    // Reuniões e hora técnica (pedido da Lorena, 16/12/2026): parágrafo mais completo, sempre que houver reuniões ou valor da hora
+    const EXT_N = ['', 'uma', 'duas', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez'];
+    const nR = +d.reunioes || 0, vh = d.valor_hora != null && +d.valor_hora > 0 ? reais(d.valor_hora) : '';
+    const txtReunioes = nR
+      ? `Estão incluídas nesta proposta as horas técnicas referentes a ${nR}${EXT_N[nR] ? ` (${EXT_N[nR]})` : ''} ${nR === 1 ? 'reunião' : 'reuniões'} de alinhamento do ${ent} com o Contratante, presenciais ou on-line, agendadas de comum acordo ao longo do desenvolvimento das etapas contratadas. ` +
+        (vh ? `Reuniões adicionais às previstas, solicitadas pelo Contratante, serão cobradas à parte, com base no valor da hora técnica da arquiteta de ${vh} (por hora de reunião);` : 'Reuniões adicionais às previstas, solicitadas pelo Contratante, serão objeto de orçamento à parte;')
+      : vh ? `Caso seja solicitada pelo Contratante a participação da arquiteta em reuniões de alinhamento do ${ent}, estas serão cobradas à parte, com base no valor da hora técnica de ${vh} (por hora de reunião);` : '';
+    x += lista(T.observacoes.flatMap(o => o.se === 'reunioes' ? (txtReunioes ? [txtReunioes] : []) : [sub_(o.texto, vars)]));
 
     // 11. Validade
     x += vazio() + titulo(11, 'Validade da Proposta') + p(sub_(T.validade, vars));
