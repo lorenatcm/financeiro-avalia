@@ -1204,7 +1204,7 @@ function sugestoes() {
                  ME.ac_ni ? 'com área construída prevista não informada' : ME.area_construida ? `com área construída prevista de ${m2(ME.area_construida)}` : ''].filter(Boolean).join(', ');
   const cauda = `${alvo}${areas ? ', ' + areas : ''}${local ? (areas ? ',' : '') + local : ''}`;
   return {projeto: projetoCapa(),
-          resumo_objeto: soEstudo ? `o ${nomes} para ${cauda}` : `o desenvolvimento do projeto arquitetônico para ${cauda}, compreendendo as etapas de ${nomes}`,
+          resumo_objeto: soEstudo ? `o ${nomes} para ${cauda}` : `o desenvolvimento do projeto arquitetônico para ${cauda}`,
           objeto: soEstudo ? `a elaboração do ${nomes} para ${cauda}` : `o desenvolvimento do projeto arquitetônico para ${cauda}, compreendendo as etapas de ${nomes}`};
 }
 function refazerTextos() { const s = sugestoes(); Object.assign(ME, s); ME._sug = s; renderMontagem(); }
