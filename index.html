@@ -1120,7 +1120,7 @@ function ajustarBib(B) {
   const E = B.etapas;
   ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E8', 'E7'].forEach((k, i) => { if (E[k]) E[k].ordem = i; });
   if (E.E4) E.E4.nome = 'Projeto Arquitetônico Legal';
-  if (E.E1) E.E1.entregas = ['Relatório EVTL por local, com síntese conclusiva de viabilidade e quadro de parâmetros urbanísticos aplicáveis.'];
+  if (E.E1) E.E1.entregas = ['Relatório EVTL, com síntese conclusiva de viabilidade e quadro de parâmetros urbanísticos aplicáveis.'];
   if (E.E6 && !E.E8) {
     const ent = E.E6.entregas || [];
     const ehDet = t => /^(Detalhe|Detalhamento|Detalhes|Quantitativo)/i.test(t);
