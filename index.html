@@ -1073,7 +1073,7 @@ function abaRascunhos() {
 }
 
 // ---- Montagem de proposta pelo painel (pedido da Lorena, 01/12/2026): número, cliente, edificação, área, escopo marcado,
-//      prazo/valor/parcelas por etapa, textos da carta e "Gerar Word" (o servidor manda o .docx no privado do Telegram).
+//      prazo/valor/parcelas por etapa, textos da carta e "Gerar Word" (desde 16/12/2026 o painel monta o .docx e baixa direto).
 let pEdit = null, ME = null;
 const TIPOS_EDIF = ['Galpão logístico', 'Galpão industrial', 'Condomínio logístico'];
 const SECOES_ETAPA = [['nesta_etapa', 'Nesta etapa teremos'], ['entregas', 'Entregas']];
@@ -1158,7 +1158,7 @@ function renderMontagem() {
   const exD = exclDe('_geral', 'documentos'), exF = exclDe('_geral', 'fora');
   const ped = (PD.pedWord || []).filter(p => p.rascunho_id === ME.id && (p.tipo || 'word') === 'word').sort((a, b) => b.pedido_em.localeCompare(a.pedido_em))[0];
   const hora = t => new Date(t).toLocaleString('pt-BR', {timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short'});
-  const pedTxt = !ped ? '' : ped.status === 'pendente' ? `⏳ Word pedido às ${hora(ped.pedido_em)}: chega no seu Telegram em até 1 minuto (clique em Atualizar para ver).`
+  const pedTxt = true ? '' : ped.status === 'pendente' ? `⏳ Word pedido às ${hora(ped.pedido_em)}: chega no seu Telegram em até 1 minuto (clique em Atualizar para ver).`
     : ped.status === 'feito' ? `✅ Word da versão ${ped.versao} enviado no seu Telegram às ${hora(ped.feito_em)}. ${esc(ped.mensagem || '')}`
     : `<span class="late">⚠️ O último Word não saiu: ${esc(ped.mensagem || '')}</span>`;
   const reg = (PD.pedWord || []).filter(p => p.rascunho_id === ME.id && p.tipo === 'registrar').sort((a, b) => b.pedido_em.localeCompare(a.pedido_em))[0];
@@ -1292,6 +1292,190 @@ async function salvarMontagem(btn, quieto) {
         const id = ME.id; await carregarProp(); abrirMontagem(id); return true; }
   catch (e) { mostrarErro(erroAmigavel(e)); window.scrollTo(0, 0); return false; }
 }
+// ---- Word gerado no próprio painel (pedido da Lorena, 16/12/2026): sem servidor, sem Telegram, sem IA.
+//      Usa modelo-proposta.docx (capa, cabeçalho, rodapé e estilos da Avalia) e monta o texto a partir
+//      da biblioteca (PD.bib) e do que foi marcado na montagem. O arquivo vai para a pasta Downloads.
+const W = (() => {
+  const AZ = '1F5C99', TX = '231F20', CL = 'DCE9F5';
+  const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const F = '<w:rFonts w:eastAsia="Calibri" w:cs="Calibri" w:ascii="Calibri" w:hAnsi="Calibri"/>';
+  const rPr = ({b, i, cor = TX, sz = 21} = {}) => `<w:rPr>${F}${b ? '<w:b/><w:bCs/>' : ''}${i ? '<w:i/><w:iCs/>' : ''}${cor ? `<w:color w:val="${cor}"/>` : ''}<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr>`;
+  const run = (t, o) => `<w:r>${rPr(o)}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>`;
+  const pPr = ({jc, keep, antes = 0, depois = 160, borda, lista} = {}) => `<w:pPr><w:pStyle w:val="${lista ? 'ListParagraph' : 'Normal'}"/>${keep ? '<w:keepNext w:val="true"/>' : ''}${lista ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' : ''}${borda ? `<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="${AZ}"/></w:pBdr>` : ''}<w:spacing w:before="${antes}" w:after="${depois}"/>${jc ? `<w:jc w:val="${jc}"/>` : ''}<w:rPr></w:rPr></w:pPr>`;
+  const p = (t, o = {}, r = {}) => `<w:p>${pPr(o)}${t === '' ? '' : run(t, r)}</w:p>`;
+  const vazio = () => '<w:p><w:pPr><w:pStyle w:val="Normal"/><w:rPr></w:rPr></w:pPr></w:p>';
+  const quebra = () => '<w:p><w:pPr><w:pStyle w:val="Normal"/><w:rPr></w:rPr></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>';
+  const titulo = (n, t) => p(`${n}.  ${t}`, {keep: true, borda: true, depois: 150}, {b: true, cor: AZ, sz: 26});
+  const sub = t => p(t, {keep: true, antes: 240, depois: 100}, {b: true, cor: AZ, sz: 22});
+  const negrito = t => p(t, {keep: true}, {b: true});
+  const lista = L => L.map(t => p(t, {lista: true, depois: 90})).join('');
+  const bordas = '<w:tcBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:start w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:end w:val="single" w:sz="4" w:space="0" w:color="000000"/></w:tcBorders>';
+  const cel = (w, paras, {fill, vc, mar} = {}) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${bordas}${fill ? `<w:shd w:fill="${fill}" w:val="clear"/>` : ''}${mar ? '<w:tcMar><w:start w:w="20" w:type="dxa"/><w:end w:w="20" w:type="dxa"/></w:tcMar>' : ''}${vc ? '<w:vAlign w:val="center"/>' : ''}</w:tcPr>${paras || vazio()}</w:tc>`;
+  const tabela = (cols, linhas, m, cab) => `<w:tbl><w:tblPr><w:tblW w:w="${cols.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:jc w:val="start"/><w:tblInd w:w="0" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${m[0]}" w:type="dxa"/><w:start w:w="${m[1]}" w:type="dxa"/><w:bottom w:w="${m[0]}" w:type="dxa"/><w:end w:w="${m[1]}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${cols.map(c => `<w:gridCol w:w="${c}"/>`).join('')}</w:tblGrid>${linhas.map((l, i) => `<w:tr><w:trPr>${cab && i === 0 ? '<w:tblHeader w:val="true"/>' : ''}</w:trPr>${l}</w:tr>`).join('')}</w:tbl>`;
+  const celTxt = (w, t, {fill, b, cor = TX, sz = 19, jc, mar} = {}) => cel(w, String(t).split('\n').map(x => p(x, {jc, depois: 0}, {b, cor, sz})).join(''), {fill, mar, vc: true});
+
+  const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const dataLonga = iso => { const [a, m, d] = iso.split('-').map(Number); return `${d} de ${MESES[m - 1]} de ${a}`; };
+  const EXT = {7: 'sete', 10: 'dez', 15: 'quinze', 20: 'vinte', 30: 'trinta', 45: 'quarenta e cinco', 60: 'sessenta', 90: 'noventa'};
+  const reais = v => 'R$ ' + (+v).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const ponto = s => /[.!?:;]$/.test(s.trim()) ? s.trim() : s.trim() + '.';
+  const ROT_EXTRA = {E2: 'Perspectivas 3D', E6: 'Detalhamentos'};
+
+  function corpo(d, numero) {
+    const B = PD.bib.etapas, E = B.etapas, T = PD.bib.textos, R = T.responsavel;
+    const sel = d.etapas.map(e => ({...e, b: E[e.id]}));
+    const soEstudo = sel.every(e => e.b.tipo === 'estudo');
+    const tem = k => sel.some(e => e.id === k);
+    const tp = (d.tipo_edificacao || '').toLowerCase();
+    const sub_ = (s, extra = {}) => String(s).replace(/\{(\w+)\}/g, (m, k) => extra[k] ?? (d[k] != null ? d[k] : m))
+      .replace(/galpão industrial/gi, x => tp || x).replace(/\{cidade\}/g, d.cidade || '');
+    const ent = soEstudo ? 'estudo' : 'projeto', Ent = soEstudo ? 'Estudo' : 'Projeto Arquitetônico';
+    const vars = {entregavel: ent, Entregavel: Ent, cliente: d.cliente, cidade: d.cidade || '', validade_dias: T.validade_dias, validade_extenso: EXT[T.validade_dias] || String(T.validade_dias),
+      formatos_entrega: soEstudo ? T.entrega_padrao.formatos_estudo : T.entrega_padrao.formatos, meio_entrega: T.entrega_padrao.meio,
+      reunioes: d.reunioes, valor_hora: d.valor_hora != null ? reais(d.valor_hora) : '', codigo_estudo: d.codigo_estudo || ''};
+    const hoje_ = hoje();
+    const CLI = d.cliente.toLocaleUpperCase('pt-BR');
+    let x = '';
+
+    // Capa
+    x += `<w:p><w:pPr><w:pStyle w:val="Normal"/><w:spacing w:before="0" w:after="400"/><w:jc w:val="center"/><w:rPr></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="2476500" cy="1028700"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="1" name="Figura1"></wp:docPr><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="1" name="Figura1"></pic:cNvPr><pic:cNvPicPr><a:picLocks noChangeAspect="1" noChangeArrowheads="1"/></pic:cNvPicPr></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId2"></a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr bwMode="auto"><a:xfrm><a:off x="0" y="0"/><a:ext cx="2476500" cy="1028700"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+    x += p(T.capa.titulo, {jc: 'center', depois: 60}, {b: true, cor: AZ, sz: 30});
+    x += p(`Nº ${numero}`, {jc: 'center', depois: 400}, {b: true, cor: AZ, sz: 24});
+    const capa = [['CLIENTE', d.cliente + (d.contato ? '\nA/C ' + d.contato : '')], ['PROJETO', d.projeto], ['LOCAL', d.local || 'a definir'],
+      ['DATA DE EMISSÃO', dataLonga(hoje_)], ['VALIDADE', `${T.validade_dias} dias corridos`], ['RESPONSÁVEL TÉCNICA', `${R.nome} — ${R.cargo}\n${R.cau}`]];
+    x += tabela([3000, 6200], capa.map(([k, v], i) => celTxt(3000, k, {fill: i % 2 ? 'FFFFFF' : CL, b: true, cor: AZ}) + celTxt(6200, v)), [100, 150]);
+    x += quebra();
+
+    // 1. Carta
+    x += titulo(1, 'Carta de Apresentação');
+    x += p(`${T.cidade_carta}, ${dataLonga(hoje_)}.`);
+    x += p(`À ${CLI}`, {}, {b: true});
+    if (d.contato) x += p(`A/C ${d.contato}`);
+    x += p(`Assunto: Proposta Técnica e Comercial nº ${numero}`);
+    x += p(d.saudacao);
+    x += p(ponto(sub_(T.carta.abertura, {resumo_objeto: d.resumo_objeto.replace(/[.]$/, '')})));
+    x += p(sub_(soEstudo ? T.carta.experiencia_estudo : T.carta.experiencia_projeto, vars));
+    x += p(T.carta.fecho);
+    x += p('Atenciosamente,');
+    x += p(R.nome, {}, {b: true, cor: AZ}) + p(R.cargo) + p(R.cau);
+
+    // 2. Sobre
+    x += vazio() + titulo(2, 'Sobre a Avalia');
+    const S = soEstudo ? T.sobre.A : T.sobre.B;
+    S.paragrafos.forEach(t => { x += p(t); });
+    x += negrito('Nossos diferenciais') + lista(S.diferenciais.map(t => sub_(t, {foco: soEstudo ? T.sobre.A.foco_estudo : T.sobre.A.foco_projeto})));
+
+    // 3. Objeto
+    x += vazio() + titulo(3, 'Objeto da Proposta');
+    x += p(sub_(T.objeto, {objeto: d.objeto.replace(/[.]$/, '')}));
+
+    // 4. Escopo
+    x += titulo(4, 'Escopo dos Serviços');
+    const num = {};
+    sel.forEach((e, i) => {
+      num[e.id] = `4.${i + 1}`;
+      if (i) x += vazio();
+      x += negrito(`4.${i + 1}  ${e.b.nome}`);
+      for (let t of e.b.descricao || []) {
+        t = t.replace(/\[([^\]|]*)\|([^\]]*)\]/g, (m, a, b) => ((e.alternativa ?? 0) === 1 ? b : a).trim())
+             .replace(/\[([^\]]*)\]\s?/g, (m, a) => (e.id === 'E3' && d.codigo_estudo) || (e.id === 'E6' && tem('E5')) ? a + ' ' : '');
+        x += p(sub_(t, vars).replace(/\s{2,}/g, ' '));
+      }
+      if ((e.nesta_etapa || []).length) x += p('Nesta etapa teremos:', {keep: true}) + lista(e.nesta_etapa.map(t => sub_(t, vars)));
+      if ((e.entregas || []).length) x += negrito('Entregas:') + lista(e.entregas.map(t => sub_(t, vars)));
+    });
+
+    // 5. Metodologia
+    x += vazio() + titulo(5, 'Metodologia e Equipe Técnica');
+    x += p(sub_(T.metodologia.intro, vars));
+    x += sub('Fluxo de trabalho') + lista(T.metodologia.fluxo);
+    x += sub('Equipe técnica') + p(sub_(T.metodologia.equipe, vars));
+
+    // Linhas de preço/prazo (EVTL + Estudo Preliminar num item só quando marcado)
+    const itens = [];
+    sel.forEach(e => {
+      const extra = e.prazo_extra_dias || 0;
+      if (e.junto_com_anterior && itens.length) {
+        const a = itens[itens.length - 1];
+        a.item += ` e ${num[e.id]}`; a.desc = `${E.E1.nome_curto} e ${e.b.nome}`;
+        a.dias = Math.max(a.dias, e.prazo_dias || 0); a.extra += extra; a.ids.push(e.id);
+        return;
+      }
+      itens.push({item: num[e.id], desc: e.id === 'E1' ? nomeEtapaTexto('E1') : e.b.nome, preco: +e.preco || 0, dias: e.prazo_dias || 0, extra, ids: [e.id], parcelas: e.parcelas});
+    });
+    const totalDias = itens.reduce((s, a) => s + a.dias + a.extra, 0);
+
+    // 6. Cronograma
+    x += vazio() + titulo(6, 'Cronograma');
+    x += p(sub_(T.cronograma.intro, {total_dias: totalDias}));
+    const passo = T.cronograma.passo_dias || 5, nCol = Math.max(1, Math.ceil(totalDias / passo));
+    const wCol = Math.floor(6314 / nCol), wEt = 9000 - wCol * nCol;
+    const barras = [];
+    itens.forEach(a => { barras.push({rot: `${a.desc} (${a.dias} dias)`, d: a.dias});
+      if (a.extra) barras.push({rot: `${ROT_EXTRA[a.ids[a.ids.length - 1]] || 'Complemento'} (${a.extra} dias)`, d: a.extra}); });
+    let ini = 0;
+    const linhasCr = [celTxt(wEt, 'Etapa', {fill: AZ, b: true, cor: 'FFFFFF', sz: 16}) + Array.from({length: nCol}, (_, i) => celTxt(wCol, (i + 1) * passo, {fill: AZ, b: true, cor: 'FFFFFF', sz: 14, jc: 'center', mar: true})).join('')];
+    for (const r of barras) {
+      const a0 = ini, a1 = ini + r.d; ini = a1;
+      linhasCr.push(celTxt(wEt, r.rot, {b: true, sz: 16}) + Array.from({length: nCol}, (_, i) => cel(wCol, '', {fill: (i * passo < a1 && (i + 1) * passo > a0) ? AZ : null, mar: true})).join(''));
+    }
+    x += tabela([wEt, ...Array(nCol).fill(wCol)], linhasCr, [60, 80], true);
+    x += p(T.cronograma.nota, {antes: 100, depois: 0}, {i: true, cor: null, sz: 18});
+
+    // 7. Fora de escopo
+    x += vazio() + titulo(7, 'Fora de Escopo');
+    x += p(T.fora_de_escopo_intro) + lista((d.fora_de_escopo || []).map(t => sub_(t, vars)));
+
+    // 8. Documentos
+    x += vazio() + titulo(8, 'Informações e Documentos Necessários');
+    x += p(T.documentos_intro) + lista((d.documentos || []).map(t => sub_(t, vars)));
+
+    // 9. Investimento
+    x += vazio() + titulo(9, 'Investimento e Condições Comerciais');
+    const C = [1104, 4600, 1840, 1656];
+    const cab = ['Item', 'Descrição', 'Preço', 'Prazo'].map((t, i) => celTxt(C[i], t, {fill: AZ, b: true, cor: 'FFFFFF', jc: 'center'})).join('');
+    const prazoTxt = a => a.extra ? `${a.dias} + ${a.extra} dias` : `${a.dias} dias`;
+    const linhasInv = [cab, ...itens.map(a => celTxt(C[0], a.item, {jc: 'center'}) + celTxt(C[1], a.desc) + celTxt(C[2], reais(a.preco), {b: true, jc: 'center'}) + celTxt(C[3], prazoTxt(a), {b: true, jc: 'center'}))];
+    if (itens.length > 1) linhasInv.push(celTxt(C[0], 'TOTAL', {fill: CL, b: true, jc: 'center'}) + celTxt(C[1], '', {fill: CL}) +
+      celTxt(C[2], reais(itens.reduce((s, a) => s + a.preco, 0)), {fill: CL, b: true, jc: 'center'}) + celTxt(C[3], `${totalDias} dias`, {fill: CL, b: true, jc: 'center'}));
+    x += tabela(C, linhasInv, [80, 100]);
+    x += vazio() + negrito(T.investimento.titulo_parcelas);
+    if (itens.length > 1) { x += p(T.investimento.intro_parcelas_varias); itens.forEach(a => { x += negrito(a.desc + ':') + lista(a.parcelas); }); }
+    else x += lista(itens[0].parcelas);
+
+    // 10. Observações
+    x += vazio() + titulo(10, 'Observações Gerais');
+    x += lista(T.observacoes.filter(o => !o.se || d[o.se]).map(o => sub_(o.texto, vars)));
+
+    // 11. Validade
+    x += vazio() + titulo(11, 'Validade da Proposta') + p(sub_(T.validade, vars));
+
+    // 12. Aceite
+    x += vazio() + titulo(12, 'Termo de Aceite') + p(T.aceite.texto) + negrito(T.aceite.de_acordo) + p(T.aceite.linha) + negrito(CLI) + vazio();
+    x += p(T.aceite.fecho) + negrito(T.aceite.assinatura);
+    return x;
+  }
+
+  async function lib() {
+    if (window.JSZip) return;
+    await new Promise((ok, erro) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js'; s.onload = ok; s.onerror = () => erro(new Error('não consegui carregar o gerador de Word (sem internet?)')); document.head.appendChild(s); });
+  }
+  async function baixar(d, numero) {
+    await lib();
+    const r = await fetch('modelo-proposta.docx', {cache: 'no-cache'}); if (!r.ok) throw new Error('modelo-proposta.docx não encontrado');
+    const zip = await JSZip.loadAsync(await r.arrayBuffer());
+    const doc = await zip.file('word/document.xml').async('string');
+    zip.file('word/document.xml', doc.replace('{{CORPO}}', corpo(d, numero)));
+    const blob = await zip.generateAsync({type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', compression: 'DEFLATE'});
+    const nomeCli = d.cliente.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    const nome = `Proposta_${numero}_${nomeCli}.docx`;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    return nome;
+  }
+  return {baixar, corpo};
+})();
+
 async function gerarWord(btn) {
   const {err, dados} = dadosMontagem();
   if (!dados.cidade) err.push('cidade');
@@ -1306,9 +1490,10 @@ async function gerarWord(btn) {
   for (const [c, n] of [['saudacao', 'saudação'], ['projeto', 'projeto (capa)'], ['resumo_objeto', 'resumo'], ['objeto', 'objeto']]) if (!dados[c]) err.push(n);
   if (err.length) { mostrarErro('Para gerar o Word falta: ' + err.join(', ')); window.scrollTo(0, 0); return; }
   if (!(await salvarMontagem(btn, true))) return;
-  try { await rpcProp('painel_pedir_word', {p_id: ME.id}, btn); toast('Word pedido: chega no seu Telegram em até 1 minuto');
-        const id = ME.id; await carregarProp(); abrirMontagem(id); }
-  catch (e) { mostrarErro(erroAmigavel(e)); window.scrollTo(0, 0); }
+  const t = btn && btn.textContent; if (btn) { btn.disabled = true; btn.textContent = 'Gerando…'; }
+  try { const nome = await W.baixar(dados, ME.numero); toast(`Word baixado: ${nome} (pasta Downloads)`); }
+  catch (e) { mostrarErro('O Word não saiu: ' + (e.message || e)); window.scrollTo(0, 0); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = t; } }
 }
 async function registrarEnviada(btn) {
   if (!ME.envio) { mostrarErro('Informe a data de envio.'); return; }
