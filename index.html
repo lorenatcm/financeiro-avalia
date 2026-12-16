@@ -1137,6 +1137,7 @@ function ajustarBib(B) {
   if (E.E1) E.E1.descricao = (E.E1.descricao || []).map(t => t.replace('informações das áreas', 'informações da área'));
   if (E.E6) E.E6.descricao = ['Projeto executivo desenvolvido a partir do projeto básico arquitetônico [revisado e compatibilizado,] validado pelo cliente. O projeto executivo será o projeto mais detalhado para a execução da obra e compatibilizado com os projetos das disciplinas complementares.'];
   if (E.E7 && (E.E7.descricao || []).length > 1) E.E7.descricao[1] = 'Para que possamos iniciar o processo do Modelo Federado, deverá haver uma validação qualitativa dos modelos das disciplinas complementares pelo Contratante ou pelo fornecedor, de modo a garantir a qualidade da modelagem e das informações para a correta detecção de conflitos e a redução de incoerências na obra.';
+  if (E.E5) E.E5.entregas = (E.E5.entregas || []).filter(t => !/^Revisão do projeto básico de arquitetura \(implantação/i.test(t));
   if (E.E1) E.E1.entregas = ['Relatório EVTL, com síntese conclusiva de viabilidade e quadro de parâmetros urbanísticos aplicáveis.'];
   if (E.E6 && !E.E8) {
     const ent = E.E6.entregas || [];
