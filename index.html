@@ -936,7 +936,7 @@ async function carregarProp() {
     const nomeCli = Object.fromEntries(fatCli.map(c => [c.id, c.nome]));
     for (const c of contratos) c.cliente = nomeCli[c.cliente_id] || '?';
     const B = Object.fromEntries(bib.map(x => [x.chave, x.conteudo]));
-    PD = {props, rasc, pedWord, bib: B.etapas ? {etapas: B.etapas, textos: B.textos} : null, contratos: Object.fromEntries(contratos.map(c => [c.id, c])),
+    PD = {props, rasc, pedWord, bib: B.etapas ? {etapas: ajustarBib(B.etapas), textos: B.textos} : null, contratos: Object.fromEntries(contratos.map(c => [c.id, c])),
           fatClientes: fatCli.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
           anos: [...new Set(props.map(p => p.ano))].sort((a, b) => b - a)};
     if (!pAno || !PD.anos.includes(pAno)) pAno = PD.anos.includes(+hoje().slice(0, 4)) ? +hoje().slice(0, 4) : (PD.anos[0] || +hoje().slice(0, 4));
@@ -1111,7 +1111,34 @@ function textoItem(t) {
   return s;
 }
 const exclDe = (k, sec) => ((ME.excl[k] ||= {})[sec] ||= []);
-const etapasOrdem = () => Object.entries(PD.bib.etapas.etapas);
+const etapasOrdem = () => Object.entries(PD.bib.etapas.etapas).sort((a, b) => (a[1].ordem ?? 99) - (b[1].ordem ?? 99));
+// Ajustes da biblioteca feitos pelo painel (pedido da Lorena, 16/12/2026). O painel não tem permissão de gravar
+// prop.biblioteca, e como o Word agora é montado aqui, os ajustes valem a partir do carregamento.
+// - Projeto Legal → "Projeto Arquitetônico Legal"
+// - Projeto Executivo separado em "Projeto Arquitetônico Executivo" (E6) e "Detalhamentos Executivos" (E8)
+function ajustarBib(B) {
+  const E = B.etapas;
+  ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E8', 'E7'].forEach((k, i) => { if (E[k]) E[k].ordem = i; });
+  if (E.E4) E.E4.nome = 'Projeto Arquitetônico Legal';
+  if (E.E6 && !E.E8) {
+    const ent = E.E6.entregas || [];
+    const ehDet = t => /^(Detalhe|Detalhamento|Detalhes|Quantitativo)/i.test(t);
+    E.E8 = {...E.E6, ordem: E.E6.ordem + 0.5, nome: 'Detalhamentos Executivos', nome_curto: 'Detalhamentos',
+      descricao: ['Detalhamentos executivos desenvolvidos a partir do projeto arquitetônico executivo validado pelo cliente, com os detalhes construtivos necessários à execução da obra.'],
+      entregas: ent.filter(ehDet).map((t, i, L) => t.replace(/[;.]$/, i === L.length - 1 ? '.' : ';')),
+      documentos: ['Projeto arquitetônico executivo validado pelo cliente;', 'Projetos executivos complementares.'],
+      prazo_formato: 'simples', prazo_extra_rotulo: undefined,
+      parcelas_sugeridas: ['50% no start dos detalhamentos;', '50% na entrega dos detalhamentos.'],
+      remove_fora_escopo: ['executivo', 'quantitativo']};
+    E.E6 = {...E.E6, nome: 'Projeto Arquitetônico Executivo', nome_curto: 'Projeto Executivo',
+      entregas: ent.filter(t => !ehDet(t)).map((t, i, L) => t.replace(/[;.]$/, i === L.length - 1 ? '.' : ';')),
+      prazo_formato: 'simples', prazo_extra_rotulo: undefined,
+      parcelas_sugeridas: ['30% no start da etapa;', '50% na entrega do projeto executivo inicial;', '20% na validação do projeto executivo pelo cliente.'],
+      remove_fora_escopo: [], troca_fora_escopo: {executivo: 'Detalhamentos executivos;'}};
+    E.E8.ordem = E.E6.ordem + 0.5;
+  }
+  return B;
+}
 const cfgDe = k => (ME.cfg[k] ||= {prazo: '', extra: '', preco: '', parcelas: (PD.bib.etapas.etapas[k].parcelas_sugeridas || []).join('\n'),
                                    junto: k === 'E2' && PD.bib.etapas.etapas.E2?.junto_com_E1 === 'item_unico'});
 const juntoAtivo = k => k === 'E2' && ME.etapas.includes('E1') && cfgDe('E2').junto;
@@ -1246,7 +1273,7 @@ function renderMontagem() {
 function mEtapa(k, on) {
   if (on && !ME.etapas.includes(k)) ME.etapas.push(k);
   if (!on) ME.etapas = ME.etapas.filter(x => x !== k);
-  const ordem = Object.keys(PD.bib.etapas.etapas); ME.etapas.sort((a, b) => ordem.indexOf(a) - ordem.indexOf(b));
+  const ordem = etapasOrdem().map(([k]) => k); ME.etapas.sort((a, b) => ordem.indexOf(a) - ordem.indexOf(b));
   renderMontagem();
 }
 function mAreaNI(q, on) { ME[q + '_ni'] = on; if (on) ME[q === 'at' ? 'area_terreno' : 'area_construida'] = ''; renderMontagem(); }
