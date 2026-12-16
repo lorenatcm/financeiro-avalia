@@ -1094,7 +1094,7 @@ function abrirMontagem(id) {
     parcelas: (e.parcelas || []).join('\n'), junto: !!e.junto_com_anterior, tramitacao: !!e.tramitacao};
   ME = {id, numero: r.numero, status: r.status, base: d, cliente: d.cliente || '', contato: d.contato || '', cidade: d.cidade || '', uf: d.uf || '',
         tipo: tipoLista, tipoOutro: tipoLista === 'Outro' ? d.tipo_edificacao : '', area_terreno: d.area_terreno ?? '', area_construida: d.area_construida ?? '',
-        at_ni: !!d.area_terreno_nao_informada, ac_ni: !!d.area_construida_nao_informada, qtd_galpoes: d.qtd_galpoes ?? qtdPadrao(d.tipo_edificacao),
+        at_ni: !!d.area_terreno_nao_informada, ac_ni: !!d.area_construida_nao_informada, qtd_galpoes: d.qtd_galpoes ?? qtdPadrao(d.tipo_edificacao), codigo_estudo: d.codigo_estudo || '',
         etapas: (d.etapas || []).map(e => e.id), excl: JSON.parse(JSON.stringify(d.selecao || {})), cfg,
         saudacao: d.saudacao || PD.bib.textos?.carta?.saudacoes?.[0] || '', projeto: d.projeto || '', resumo_objeto: d.resumo_objeto || '', objeto: d.objeto || '',
         reunioes: d.reunioes ?? '', valor_hora: d.valor_hora != null ? fmtInput(d.valor_hora) : '',
@@ -1134,6 +1134,9 @@ function ajustarBib(B) {
   for (const k of ['E2']) if (E[k]) E[k].nesta_etapa = (E[k].nesta_etapa || []).map(t => t.replace(/^Dimensionamento das edificações/, 'Dimensionamento do galpão industrial'));
   if (E.E2) E.E2.entregas = ['Implantações;', 'Quadro de áreas;', 'Tabela de vagas;', 'Estudo de raio de giro;', 'Perspectivas 3D.'];
   if (E.E3) E.E3.entregas = (E.E3.entregas || []).map(t => t.replace(/ com memória de cálculo/i, ''));
+  if (E.E1) E.E1.descricao = (E.E1.descricao || []).map(t => t.replace('informações das áreas', 'informações da área'));
+  if (E.E6) E.E6.descricao = ['Projeto executivo desenvolvido a partir do projeto básico arquitetônico [revisado e compatibilizado,] validado pelo cliente. O projeto executivo será o projeto mais detalhado para a execução da obra e compatibilizado com os projetos das disciplinas complementares.'];
+  if (E.E7 && (E.E7.descricao || []).length > 1) E.E7.descricao[1] = 'Para que possamos iniciar o processo do Modelo Federado, deverá haver uma validação qualitativa dos modelos das disciplinas complementares pelo Contratante ou pelo fornecedor, de modo a garantir a qualidade da modelagem e das informações para a correta detecção de conflitos e a redução de incoerências na obra.';
   if (E.E1) E.E1.entregas = ['Relatório EVTL, com síntese conclusiva de viabilidade e quadro de parâmetros urbanísticos aplicáveis.'];
   if (E.E6 && !E.E8) {
     const ent = E.E6.entregas || [];
@@ -1244,6 +1247,7 @@ function renderMontagem() {
           ${on ? SECOES_ETAPA.filter(([s]) => (e[s] || []).length).map(([s, rot]) => `<div style="margin:8px 0 0 26px"><div class="mute sm" style="margin-bottom:4px">${rot}</div>
             ${e[s].map((t, i) => `<label class="sm" style="display:flex;gap:8px;align-items:flex-start;margin:3px 0;cursor:pointer">${chk(!exclDe(k, s).includes(i), `onchange="mItem('${k}','${s}',${i},this.checked)"`)}<span>${esc(textoItem(t))}</span></label>`).join('')}</div>`).join('') : ''}
           ${on ? `<div style="margin:10px 0 0 26px">
+            ${k === 'E3' ? `<div class="f" style="max-width:420px"><label>Nº do estudo já desenvolvido (opcional; entra no texto: "…com base no estudo 18426 previamente desenvolvido…")</label><input id="m_cod_est" value="${esc(ME.codigo_estudo)}" placeholder="ex.: 18426" oninput="ME.codigo_estudo=this.value"></div>` : ''}
             ${k === 'E4' ? `<div class="sm" style="margin-bottom:8px"><div class="mute" style="margin-bottom:4px">Prefeitura</div>
               <label style="display:flex;gap:8px;margin:3px 0;cursor:pointer"><input type="radio" name="m_tram" ${!c.tramitacao ? 'checked' : ''} onchange="mCfg('E4','tramitacao',false,true)" style="width:auto;margin:0"><span>Apenas revisão conforme os comunique-se da Prefeitura (protocolo e tramitação pelo cliente)</span></label>
               <label style="display:flex;gap:8px;margin:3px 0;cursor:pointer"><input type="radio" name="m_tram" ${c.tramitacao ? 'checked' : ''} onchange="mCfg('E4','tramitacao',true,true)" style="width:auto;margin:0"><span>Protocolo e tramitação na Prefeitura, além da revisão conforme os comunique-se</span></label></div>` : ''}
@@ -1328,7 +1332,7 @@ function dadosMontagem() {
   return {err, dados: {cliente: ME.cliente.trim(), contato: ME.contato.trim() || null, cidade: ME.cidade.trim() || null, uf: ME.uf.trim().toUpperCase() || null,
     local: ME.cidade.trim() ? `${ME.cidade.trim()}${ME.uf.trim() ? ' / ' + ME.uf.trim().toUpperCase() : ''}` : null,
     tipo_edificacao: tp || null, area_terreno: at, area_construida: ac,
-    qtd_galpoes: Math.max(1, Math.round(+ME.qtd_galpoes || 1)), area_terreno_nao_informada: ME.at_ni || undefined, area_construida_nao_informada: ME.ac_ni || undefined, etapas,
+    qtd_galpoes: Math.max(1, Math.round(+ME.qtd_galpoes || 1)), codigo_estudo: String(ME.codigo_estudo || '').trim() || null, area_terreno_nao_informada: ME.at_ni || undefined, area_construida_nao_informada: ME.ac_ni || undefined, etapas,
     documentos: ME.etapas.length ? docsCalc().filter(t => !exD.includes(t)) : null,
     fora_de_escopo: ME.etapas.length ? foraCalc().filter(f => f.fixo || !exF.includes(f.chave)).map(f => f.texto) : null,
     saudacao: ME.saudacao || null, projeto: ME.projeto.trim() || null, resumo_objeto: ME.resumo_objeto.trim() || null, objeto: ME.objeto.trim() || null,
