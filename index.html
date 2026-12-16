@@ -1163,7 +1163,7 @@ function ajustarBib(B) {
   if (E.E6) E.E6.remove_fora_escopo = [...new Set([...(E.E6.remove_fora_escopo || []), 'quantitativo'])];
   if (E.E8) E.E8.entregas = ['Plantas de forro;', 'Paginação de piso;',
     'Detalhamento de áreas molhadas;', 'Detalhamento de esquadrias;', 'Detalhamento de escadas, guarda-corpos e corrimões;', 'Detalhes construtivos;',
-    'Quantitativo de esquadrias, louças, metais, piso e revestimento.'];
+    'Quantitativo de esquadrias;', 'Quantitativo de louças e metais;', 'Quantitativo de pisos e revestimentos.'];
   return B;
 }
 const cfgDe = k => (ME.cfg[k] ||= {prazo: '', extra: '', preco: '', parcelas: (PD.bib.etapas.etapas[k].parcelas_sugeridas || []).join('\n'),
