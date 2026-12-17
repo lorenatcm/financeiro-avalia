@@ -86,6 +86,8 @@ tr.click:hover td{background:#faf9f6}
 .f input[type=checkbox]{width:auto;padding:0;margin:0;flex:none}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .row3{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px}
+.calc2{display:grid;grid-template-columns:1.3fr 1fr;gap:16px;align-items:start}
+@media (max-width:800px){.calc2{grid-template-columns:1fr}}
 .crono td{padding:4px 4px;border:0}
 .crono input,.crono select{border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%;background:#fff}
 .err{background:var(--bad2);color:var(--bad);border-radius:8px;padding:8px 10px;margin-bottom:12px;font-size:13.5px;display:none}
@@ -990,6 +992,7 @@ function renderProp() {
         ${pTab('semcontrato', 'Fechadas sem contrato', semContrato)}
         ${conf ? pTab('conferir', 'A conferir', conf) : ''}
         ${pTab('rascunhos', 'Em montagem', PD.rasc.length)}
+        ${pTab('calculo', 'Cálculo de valores')}
       </div>
       <div id="pconteudo"></div>
     </div>
@@ -1012,9 +1015,173 @@ function graficoProp(A) {
     <div class="axis" style="gap:10px">${nomes.map(n => `<span>${n}</span>`).join('')}</div>`;
 }
 
+// ---- Cálculo de valores (pedido da Lorena, 17/12/2026) -------------------------------------------------
+// Curva de R$/m² × área tirada da planilha "PROPOSTAS AVALIA", aba MC-valores-2026 (só o valor por metragem;
+// formato, tramitação e levantamento ficam para depois). Quanto maior a área, menor o R$/m²: R$/m² = a × área^b.
+// Projeto: 46 propostas usadas no ajuste (fora: layouts, BIM/retrofit muito fora da curva). EVTL + Masterplan: 26.
+const CALC_CURVAS = {
+  proj: {nome: 'Projeto arquitetônico', a: 684.87, b: -0.4205, piso: 0.70},
+  evtl: {nome: 'EVTL + Masterplan', a: 162.05, b: -0.2907, piso: 0.88}
+};
+// [nº, cliente, área m², R$/m², categoria, 2D/BIM, status] — MC-valores-2026 (* = cenário/alternativa da mesma proposta)
+const CALC_HIST = [["0126001","Semep",30000,9.5,"evtl","2D","Aguardando"],["0126002","Moycana",1500,52.0,"proj","2D","Fechado"],["0126003","Garra Jeans",4980,13.5,"proj","2D","Aguardando"],["0126004","Cerealista Pereira",2200,13.5,"layout","2D","Fechado"],["0126005","Log Cp",87200,7.0,"proj","2D","Fechado"],["0126006","Globomix",13500,6.5,"proj","2D","Aguardando"],["0126007","Gatti Engenharia",31200,7.0,"proj","2D","Aguardando"],["0126009","Hacasa",13125,12.5,"proj","2D","Aguardando"],["0126010","Fhds Engenharia",106000,7.5,"proj","2D","Aguardando"],["0126010","Fhds Engenharia",90000,6.0,"proj","2D","Aguardando"],["0126011","Tellus Bravo",51000,7.5,"proj","2D","Aguardando"],["0126012","Zona Sul",19000,12.5,"proj","2D","Não Fechou"],["0126013","Mglit",1000,275.5,"proj","BIM","Aguardando"],["0226014","Valcleyton Viana Imob",16500,7.5,"proj","BIM","Aguardando"],["0226015","Aneel Distribuidora",8000,14.5,"proj","BIM","Aguardando"],["0226017","Vilma Alimentos",250,110.0,"proj","2D","Fechado"],["0226018","Vilma Alimentos",350,110.0,"proj","2D","Fechado"],["0226018","Vilma Alimentos",150,110.0,"proj","2D","Fechado"],["0226019","Dg Empreendimentos",32800,7.5,"evtl","2D","Aguardando"],["0226020","Log Cp",56100,7.0,"proj","BIM","Fechado"],["0326023","-",2580,14.5,"evtl","BIM","Aguardando"],["0326024","Tmb Logística",4000,12.0,"proj","2D","Não Fechou"],["0326026","Cepalab",4400,12.0,"proj","2D","Não Fechou"],["0326027","Terra Sete Imóveis",54000,7.5,"evtl","2D","Aguardando"],["0326028","Ms Serviços",12000,9.5,"evtl","2D","Fechado"],["0326029","Vr Adm",66160,7.5,"evtl","2D","Não Fechou"],["0326030","Armazenna",19450,12.5,"proj","2D","Aguardando"],["0426031","Jtekt",4264,12.5,"proj","2D","Aguardando"],["0426032","Miranto",6342,11.5,"proj","2D","Aguardando"],["0426033","Tambasa",21200,3.8,"proj","2D","Não Fechou"],["0426034","Hpm Engenharia",5300,12.5,"proj","2D","Fechado"],["0426034","Hpm Engenharia",8900,11.5,"proj","2D","Fechado"],["0426035","Hpm Engenharia",2000,21.5,"proj","2D","Aguardando"],["0426035","Hpm Engenharia",5000,18.0,"proj","2D","Aguardando"],["0426036","Real Center",54000,8.5,"proj","2D","Aguardando"],["0426039","(Epo)",41672,5.5,"proj","2D","Não Fechou"],["0426039","(Epo)",22625,5.5,"proj","2D","Não Fechou"],["0426039","(Epo)",38859,5.5,"proj","2D","Não Fechou"],["0426040","Silva E Fonseca",6200,14.5,"proj","2D","Fechado"],["0426041","Xb Realizações",7000,14.5,"proj","2D","Aguardando"],["0426042","Xb Realizações",3500,17.5,"proj","2D","Aguardando"],["0426043","Márcia Condimentos",100,200.0,"layout","2D","Não Fechou"],["0426045","Log Cp",104355,7.0,"proj","2D","Aguardando"],["0426046","-",13150,10.5,"evtl","2D","Aguardando"],["0526048","Incopre",3000,33.0,"proj","2D","Não Fechou"],["0526049","-",21400,7.5,"evtl","2D","Aguardando"],["0526050","Hemisfério Holding - Hci",21400,8.0,"proj","2D","Não Fechou"],["0526050","Hemisfério Holding - Hci",7500,12.5,"proj","2D","Não Fechou"],["0526051","Spasso",47000,5.5,"proj","2D","Fechado"],["0526052","Carvalima",10200,8.8,"proj","2D","Fechado"],["0526053","Mapa Investimentos",50000,5.8,"evtl","2D","Aguardando"],["0526053","Mapa Investimentos",75000,5.6,"evtl","2D","Aguardando"],["0526053","Mapa Investimentos",100000,4.8,"evtl","2D","Aguardando"],["0526054","Log Cp",105000,7.0,"proj","BIM","Não Fechou"],["0526055","Nova Harmonia",182906,6.7,"proj","2D","Aguardando"],["0626057","Cnslog",120000,6.7,"evtl","2D","Fechado"],["0626057","Cnslog",60000,6.7,"evtl","2D","Fechado"],["0626061","Transking",1400,25.0,"layout","2D","Aguardando"],["0626062","Ceo Participações",20000,7.0,"evtl","2D","Fechado"],["0626062","Ceo Participações",2000,25.0,"evtl","2D","Fechado"],["0626063","Cmlau",35000,22.5,"proj","BIM","Fechado"],["0626063","Cmlau",9000,45.0,"proj","BIM","Fechado"],["0626063","Cmlau",2700,130.0,"proj","BIM","Fechado"],["0626064","Panco",5000,32.5,"proj","2D","Aguardando"],["0626064","Panco",18800,13.0,"proj","2D","Aguardando"],["0626064","Panco",5600,32.5,"proj","2D","Aguardando"],["0626064","Panco",20000,13.0,"proj","2D","Aguardando"],["0626065","Vilma Alimentos",25900,4.5,"proj","2D","Aguardando"],["0626065","Vilma Alimentos",7500,8.8,"proj","2D","Aguardando"],["0626065","Vilma Alimentos",9000,8.5,"proj","2D","Aguardando"],["0626065","Vilma Alimentos",9400,8.5,"proj","2D","Aguardando"],["0626065","Vilma Alimentos",11200,8.5,"proj","2D","Aguardando"],["0726068","Primaz",102500,5.5,"proj","2D","Aguardando"],["0726068","Primaz",65000,7.0,"proj","2D","Aguardando"],["0726069","Pet Care",760,150.0,"evtl","2D","Aguardando"],["0726072","Remo Engenharia",12500,12.5,"evtl","2D","Fechado"],["0826073","Sgo Construções",39000,13.8,"proj","BIM","Não Fechou"],["0826074","Gsl Metalúrgica",30000,12.5,"proj","2D","Aguardando"],["0826075","Tambasa",80000,3.8,"proj","2D","Aguardando"],["0826076","Yellow Self Storage",600,25.0,"layout","2D","Fechado"],["0826077","Terracap/ Ab Participações",9000,12.5,"evtl","2D","Fechado"],["0826078","Varella",4208,50.0,"proj","2D","Aguardando"],["0826079","Cil",68000,7.5,"evtl","2D","Não Fechou"],["0826080","Alves E Santos Participações",10500,7.5,"evtl","2D","Não Fechou"],["0826080","Alves E Santos Participações",14700,9.0,"evtl","2D","Não Fechou"],["0826081","Nigri Incorporadora",86800,6.0,"proj","2D","Aguardando"],["0826083","Vertria Incorporadora",1000000,7.5,"evtl","2D","Aguardando"],["0926084","Yellow Self Storage",1500,52.0,"proj","2D","Aguardando"],["0926085","Smf Cabos",4200,15.0,"evtl","2D","Aguardando"],["0926086","Pizeo Construtora",15000,9.0,"proj","2D","Aguardando"],["0926087","Rona Editora",5000,43.5,"proj","2D","Não Fechou"],["0926088","Gnl Advogados",430000,3.0,"evtl","2D","Aguardando"],["0926089","Nigri Incorporadora",86800,5.5,"proj","2D","Aguardando"],["0926090","Carvalima",25000,8.0,"evtl","2D","Aguardando"],["0926091","L29 Empreendimentos",25600,9.0,"evtl","2D","Aguardando"],["0926092","Br Empreendimentos",9000,9.0,"evtl","2D","Fechado"],["0926094","Ceo Participações",13000,7.6,"proj","2D","Aguardando"],["0926096","Turner & Townsend Limited",150000,7.6,"evtl","2D","Aguardando"],["1026097","Log Cp",63242,7.2,"proj","2D","Fechado"],["1026098","Maksoud",17200,15.0,"proj","2D","Aguardando"],["1026099","Shoreline",5000,43.5,"proj","2D","Aguardando"],["1026100","Epg Engenharia",9300,43.5,"proj","2D","Aguardando"],["1026101","Zona Sul",20000,8.0,"evtl","2D","Fechado"],["1026104","Binswanger",37000,8.0,"proj","2D","Fechado"],["1026105","-",600,55.0,"proj","2D","Aguardando"],["1126110","",125000,5.5,"proj","2D",""],["1126110","",20000,11.4,"proj","2D",""],["1126110","",30000,11.1,"proj","2D",""],["1126110","",25000,7.5,"proj","2D",""]];
+// % de cada etapa sobre o valor base (área × R$/m²). Base histórica: EP 10 · PB 40 · PL 20 · PE 30 = 100%.
+const CALC_PCT = {proj: {E1: 5, E2: 10, E3: 40, E4: 20, E5: 10, E6: 20, E8: 10, E7: 10}, evtl: {E1: 60, E2: 40}};
+const CALC_LS = 'avalia_calc_cenarios_v1';
+let CALC = null, CALC_OVERLAY = false;
+
+const calcRm2Curva = (c, area) => area > 0 ? CALC_CURVAS[c].a * Math.pow(area, CALC_CURVAS[c].b) : 0;
+const calcNum = v => { const x = typeof v === 'number' ? v : parseValor(String(v ?? '')); return isFinite(x) && x != null ? x : 0; };
+const calcFmt2 = v => (+v || 0).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+function calcCurvaAuto(etapas) {
+  const B = PD.bib.etapas.etapas;
+  return etapas.length && etapas.every(k => B[k] && B[k].tipo === 'estudo') ? 'evtl' : 'proj';
+}
+function calcNovo(etapas, area, vinculo) {
+  const ks = etapas && etapas.length ? etapas : ['E2', 'E3', 'E4', 'E6'];
+  const cv = calcCurvaAuto(ks);
+  return {area: area || '', curva: cv, rm2: '', ajuste: 0, vinculo: vinculo || null, nome: '', descGeral: '',
+    etapas: ks.map(k => ({k, pct: CALC_PCT[cv][k] ?? 10, final: ''}))};
+}
+function calcConta(C) {
+  const area = calcNum(C.area), cv = CALC_CURVAS[C.curva];
+  const rm2Ref = calcRm2Curva(C.curva, area);
+  const rm2 = String(C.rm2).trim() ? calcNum(C.rm2) : rm2Ref * (1 + (+C.ajuste || 0) / 100);
+  const base = area * rm2;
+  const linhas = C.etapas.map(e => {
+    const prop = Math.round(base * (+e.pct || 0) / 100 / 100) * 100;   // arredonda em R$ 100
+    const fin = String(e.final).trim() ? calcNum(e.final) : prop;
+    return {...e, prop, fin, desc: prop ? 1 - fin / prop : 0};
+  });
+  const totProp = linhas.reduce((s, l) => s + l.prop, 0), totFin = linhas.reduce((s, l) => s + l.fin, 0);
+  // R$/m² comparável com a curva: só as etapas da base (EP, PB, PL, PE/Detalhamentos ou EVTL/EP no estudo)
+  const pctBase = C.etapas.reduce((s, e) => s + (+e.pct || 0), 0) || 100;
+  const rm2Fin = area ? totFin / area * (100 / pctBase) : 0;
+  const ratio = rm2Ref ? rm2Fin / rm2Ref : 0;
+  const sinal = !area ? '' : ratio >= 0.98 ? 'ok' : ratio >= cv.piso ? 'atencao' : 'baixo';
+  return {area, rm2Ref, rm2, base, linhas, totProp, totFin, descTot: totProp ? 1 - totFin / totProp : 0, rm2Fin, ratio, sinal, pctBase};
+}
+function calcVizinhos(C, n = 6) {
+  const a = calcNum(C.area); if (!a) return [];
+  return CALC_HIST.filter(h => h[4] === C.curva).map(h => ({h, d: Math.abs(Math.log(h[2] / a))})).sort((x, y) => x.d - y.d).slice(0, n).map(x => x.h);
+}
+function calcGrafico(C, R) {
+  const W = 620, H = 230, L = 46, Bm = 30, T = 10, Rr = 10;
+  const pts = CALC_HIST.filter(h => h[4] === C.curva && h[2] >= 300 && h[3] > 0);
+  const xs = [300, 300000], ymax = C.curva === 'evtl' ? 30 : 60;
+  const X = a => L + (Math.log10(a) - Math.log10(xs[0])) / (Math.log10(xs[1]) - Math.log10(xs[0])) * (W - L - Rr);
+  const Y = v => T + (1 - Math.min(v, ymax) / ymax) * (H - T - Bm);
+  let curva = ''; for (let i = 0; i <= 60; i++) { const a = xs[0] * Math.pow(xs[1] / xs[0], i / 60); curva += (i ? 'L' : 'M') + X(a).toFixed(1) + ',' + Y(calcRm2Curva(C.curva, a)).toFixed(1); }
+  let piso = ''; for (let i = 0; i <= 60; i++) { const a = xs[0] * Math.pow(xs[1] / xs[0], i / 60); piso += (i ? 'L' : 'M') + X(a).toFixed(1) + ',' + Y(calcRm2Curva(C.curva, a) * CALC_CURVAS[C.curva].piso).toFixed(1); }
+  const gx = [1000, 3000, 10000, 30000, 100000, 300000].map(a => `<line x1="${X(a)}" x2="${X(a)}" y1="${T}" y2="${H - Bm}" stroke="#eee"/><text x="${X(a)}" y="${H - Bm + 14}" font-size="10" text-anchor="middle" fill="#888">${a >= 1000 ? a / 1000 + ' mil' : a}</text>`).join('');
+  const gy = [0, ymax / 4, ymax / 2, 3 * ymax / 4, ymax].map(v => `<line x1="${L}" x2="${W - Rr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#eee"/><text x="${L - 6}" y="${Y(v) + 3}" font-size="10" text-anchor="end" fill="#888">${v}</text>`).join('');
+  const dots = pts.map(h => `<circle cx="${X(h[2]).toFixed(1)}" cy="${Y(h[3]).toFixed(1)}" r="3.5" fill="${/fechad/i.test(h[6]) ? '#1F5C99' : '#b9c4d0'}" opacity=".85"><title>${esc(h[0])} · ${esc(h[1])} · ${h[2].toLocaleString('pt-BR')} m² · R$ ${calcFmt2(h[3])}/m² · ${esc(h[6])}</title></circle>`).join('');
+  const atual = R.area ? `<circle cx="${X(Math.max(xs[0], Math.min(xs[1], R.area)))}" cy="${Y(R.rm2Fin)}" r="7" fill="none" stroke="#d9480f" stroke-width="2.5"/>` : '';
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;height:auto">${gx}${gy}
+    <path d="${piso}" fill="none" stroke="#d9480f" stroke-dasharray="4 4" stroke-width="1.2" opacity=".6"/>
+    <path d="${curva}" fill="none" stroke="#1F5C99" stroke-width="2"/>${dots}${atual}
+    <text x="${(L + W) / 2}" y="${H - 2}" font-size="10" text-anchor="middle" fill="#888">área (m², escala log)</text>
+    <text x="10" y="${(H - Bm) / 2}" font-size="10" fill="#888" transform="rotate(-90 10 ${(H - Bm) / 2})" text-anchor="middle">R$/m²</text></svg>
+    <div class="mute sm"><span style="color:#1F5C99">●</span> fechada &nbsp; <span style="color:#b9c4d0">●</span> demais &nbsp; — curva de referência &nbsp; <span style="color:#d9480f">- - piso</span> (abaixo disso ficaram só ¼ das propostas) &nbsp; <span style="color:#d9480f">◯</span> esta simulação</div>`;
+}
+function calcHTML() {
+  const C = CALC, R = calcConta(C), B = PD.bib.etapas.etapas;
+  const SIN = {ok: ['#2b8a3e', 'Dentro da referência'], atencao: ['#e67700', 'Abaixo da curva, acima do piso'], baixo: ['#c92a2a', 'Abaixo do piso histórico']};
+  const s = SIN[R.sinal];
+  const vin = C.vinculo ? `<div class="note">Ligado à proposta em montagem <b>${esc(C.vinculo.nome || '')}</b>. "Aplicar nas etapas" leva os valores finais para os campos de valor (depois é só salvar a proposta).</div>` : '';
+  const vmin = C.vinculo && C.vinculo.vmin ? `<div class="sm">Valor mínimo da proposta: <b>${brl(C.vinculo.vmin)}</b> ${R.totFin < C.vinculo.vmin ? '<span style="color:#c92a2a">— o valor final está abaixo do mínimo</span>' : ''}</div>` : '';
+  const todasEt = Object.entries(B).sort((a, b) => (a[1].ordem ?? 99) - (b[1].ordem ?? 99));
+  const cen = calcCenarios();
+  return `${vin}
+  <div class="row3">
+    <div class="f"><label>Área (m²)</label><input inputmode="decimal" value="${esc(String(C.area))}" placeholder="ex.: 32.500" onchange="CALC.area=this.value;calcRender()"></div>
+    <div class="f"><label>Curva de referência</label><select onchange="calcCurva(this.value)">${Object.entries(CALC_CURVAS).map(([k, c]) => `<option value="${k}" ${C.curva === k ? 'selected' : ''}>${c.nome}</option>`).join('')}</select></div>
+    <div class="f"><label>Ajuste (complexidade, BIM, prazo…) %</label><input inputmode="decimal" value="${esc(String(C.ajuste || ''))}" placeholder="0" onchange="CALC.ajuste=calcNum(this.value);CALC.rm2='';calcRender()"></div>
+  </div>
+  <div class="row3">
+    <div class="f"><label>R$/m² de referência (curva)</label><div style="padding:8px 0"><b>${R.rm2Ref ? 'R$ ' + calcFmt2(R.rm2Ref) : '—'}</b> <span class="mute sm">${R.area ? `faixa usual: R$ ${calcFmt2(R.rm2Ref * 0.7)} a R$ ${calcFmt2(R.rm2Ref * 1.3)}` : 'informe a área'}</span></div></div>
+    <div class="f"><label>R$/m² usado (em branco = curva + ajuste)</label><input inputmode="decimal" value="${esc(String(C.rm2))}" placeholder="${R.rm2 ? calcFmt2(R.rm2) : ''}" onchange="CALC.rm2=this.value;calcRender()"></div>
+    <div class="f"><label>Valor base (área × R$/m²)</label><div style="padding:8px 0"><b>${brl(R.base)}</b></div></div>
+  </div>
+  <div style="overflow-x:auto"><table><thead><tr><th>Etapa</th><th class="n">% da base</th><th class="n">Valor calculado</th><th class="n">Valor final (com desconto)</th><th class="n">Desconto</th><th></th></tr></thead><tbody>
+    ${R.linhas.map((l, i) => `<tr><td>${esc(B[l.k] ? B[l.k].nome : l.k)}</td>
+      <td class="n"><input style="width:70px;text-align:right" inputmode="decimal" value="${esc(String(l.pct))}" onchange="CALC.etapas[${i}].pct=calcNum(this.value);calcRender()"> %</td>
+      <td class="n">${brl(l.prop)}</td>
+      <td class="n"><input style="width:130px;text-align:right" inputmode="decimal" value="${esc(String(l.final))}" placeholder="${calcFmt2(l.prop)}" onchange="CALC.etapas[${i}].final=this.value;calcRender()"></td>
+      <td class="n" style="color:${l.desc > 0.0001 ? '#c92a2a' : 'inherit'}">${l.desc > 0.0001 ? pct(l.desc) : '—'}</td>
+      <td><button class="btn" title="tirar etapa" onclick="CALC.etapas.splice(${i},1);calcRender()">×</button></td></tr>`).join('')}
+    <tr><td><b>Total</b></td><td class="n">${R.pctBase.toLocaleString('pt-BR')} %</td><td class="n"><b>${brl(R.totProp)}</b></td><td class="n"><b>${brl(R.totFin)}</b></td><td class="n"><b>${R.descTot > 0.0001 ? pct(R.descTot) : '—'}</b></td><td></td></tr>
+  </tbody></table></div>
+  <div class="tools" style="margin-top:8px;flex-wrap:wrap;gap:8px">
+    <select onchange="if(this.value){CALC.etapas.push({k:this.value,pct:CALC_PCT[CALC.curva][this.value]??10,final:''});calcRender()}"><option value="">+ incluir etapa…</option>${todasEt.filter(([k]) => !C.etapas.some(e => e.k === k)).map(([k, e]) => `<option value="${k}">${esc(e.nome)}</option>`).join('')}</select>
+    <span class="sm">Desconto geral:</span><input style="width:70px" inputmode="decimal" value="${esc(String(C.descGeral || ''))}" placeholder="%" onchange="calcDescGeral(this.value)">
+    <button class="btn" onclick="CALC.etapas.forEach(e=>e.final='');CALC.descGeral='';calcRender()">Limpar descontos</button>
+  </div>
+  <div class="panel" style="margin-top:12px"><div class="bd">
+    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">
+      <div><div class="mute sm">R$/m² final</div><div style="font-size:22px;font-weight:600">${R.area ? 'R$ ' + calcFmt2(R.rm2Fin) : '—'}</div></div>
+      <div><div class="mute sm">em relação à curva</div><div style="font-size:22px;font-weight:600">${R.area ? Math.round(R.ratio * 100) + '%' : '—'}</div></div>
+      ${s ? `<div style="padding:6px 12px;border-radius:20px;background:${s[0]}1a;color:${s[0]};font-weight:600">● ${s[1]}</div>` : ''}
+    </div>${vmin}
+  </div></div>
+  <div class="tools" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+    ${C.vinculo ? `<button class="btn pri" onclick="calcAplicar()">Aplicar nas etapas da proposta</button>` : ''}
+    <input style="width:220px" placeholder="nome do cenário (ex.: com 8% de desconto)" value="${esc(C.nome || '')}" onchange="CALC.nome=this.value">
+    <button class="btn" onclick="calcSalvarCenario()">Salvar cenário</button>
+  </div>
+  <div class="calc2" style="margin-top:14px">
+    <div><h3 style="margin:0 0 6px">Histórico 2026 — ${CALC_CURVAS[C.curva].nome}</h3>${calcGrafico(C, R)}</div>
+    <div><h3 style="margin:0 0 6px">Propostas de área parecida</h3>
+      ${calcVizinhos(C).length ? `<table><thead><tr><th>Nº</th><th>Cliente</th><th class="n">Área</th><th class="n">R$/m²</th><th>Status</th></tr></thead><tbody>${calcVizinhos(C).map(h => `<tr><td>${esc(h[0])}</td><td>${esc(h[1])}</td><td class="n">${h[2].toLocaleString('pt-BR')}</td><td class="n">${calcFmt2(h[3])}</td><td>${esc(h[6])}</td></tr>`).join('')}</tbody></table>` : '<div class="mute sm">Informe a área.</div>'}
+    </div>
+  </div>
+  ${cen.length ? `<h3 style="margin:16px 0 6px">Cenários salvos (neste navegador)</h3><div style="overflow-x:auto"><table><thead><tr><th>Cenário</th><th class="n">Área</th><th class="n">Calculado</th><th class="n">Final</th><th class="n">Desconto</th><th class="n">R$/m² final</th><th></th></tr></thead><tbody>
+    ${cen.map((c, i) => { const r = calcConta(c.calc); return `<tr><td>${esc(c.nome)}<div class="mute sm">${esc(c.quando)}</div></td><td class="n">${r.area.toLocaleString('pt-BR')}</td><td class="n">${brl(r.totProp)}</td><td class="n">${brl(r.totFin)}</td><td class="n">${r.descTot > 0.0001 ? pct(r.descTot) : '—'}</td><td class="n">${calcFmt2(r.rm2Fin)}</td>
+      <td><button class="btn" onclick="calcAbrirCenario(${i})">Abrir</button> <button class="btn" onclick="calcApagarCenario(${i})">×</button></td></tr>`; }).join('')}
+  </tbody></table></div>` : ''}`;
+}
+function calcCurva(c) { CALC.curva = c; CALC.rm2 = ''; CALC.etapas.forEach(e => { e.pct = CALC_PCT[c][e.k] ?? e.pct; }); calcRender(); }
+function calcDescGeral(v) { const p = calcNum(v); CALC.descGeral = v; const R = calcConta({...CALC, etapas: CALC.etapas.map(e => ({...e, final: ''}))});
+  CALC.etapas.forEach((e, i) => { e.final = p ? fmtInput(Math.round(R.linhas[i].prop * (1 - p / 100) / 100) * 100) : ''; }); calcRender(); }
+function calcCenarios() { try { return JSON.parse(localStorage.getItem(CALC_LS) || '[]'); } catch (e) { return []; } }
+function calcGuardar(L) { try { localStorage.setItem(CALC_LS, JSON.stringify(L.slice(0, 40))); } catch (e) { mostrarErro('Não consegui salvar o cenário neste navegador.'); } }
+function calcSalvarCenario() {
+  const L = calcCenarios(); const {vinculo, ...calc} = CALC;
+  L.unshift({nome: CALC.nome || `Cenário ${L.length + 1}`, quando: new Date().toLocaleString('pt-BR').slice(0, 16), calc});
+  calcGuardar(L); toast('Cenário salvo'); calcRender();
+}
+function calcAbrirCenario(i) { const c = calcCenarios()[i]; if (!c) return; CALC = {...JSON.parse(JSON.stringify(c.calc)), vinculo: CALC.vinculo}; calcRender(); }
+function calcApagarCenario(i) { const L = calcCenarios(); L.splice(i, 1); calcGuardar(L); calcRender(); }
+function calcRender() {
+  const el = CALC_OVERLAY ? document.querySelector('#calc-ov .calc-corpo') : $('#pconteudo');
+  if (el) el.innerHTML = calcHTML();
+}
+// Aberto de dentro da montagem: usa a área e as etapas marcadas e devolve os valores finais para os campos de valor.
+function calcDaMontagem() {
+  if (!ME.etapas.length) { mostrarErro('Marque as etapas antes de calcular.'); return; }
+  const area = ME.ac_ni ? '' : ME.area_construida;
+  const ks = ME.etapas.filter(k => !juntoAtivo(k));
+  CALC = calcNovo(ks, area, {nome: [ME.numero, ME.cliente].filter(Boolean).join(' · '), vmin: String(ME.valor_minimo).trim() ? parseValor(ME.valor_minimo) : null});
+  ks.forEach((k, i) => { const v = String(cfgDe(k).preco).trim(); if (v) CALC.etapas[i].final = v; });
+  CALC_OVERLAY = true;
+  const ov = document.createElement('div'); ov.id = 'calc-ov';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:50;overflow:auto;padding:24px 12px';
+  ov.innerHTML = `<div class="panel" style="max-width:1100px;margin:0 auto"><div class="hd"><h2>Cálculo de valores</h2><button class="btn" style="margin-left:auto" onclick="calcFechar()">Fechar</button></div><div class="bd calc-corpo"></div></div>`;
+  document.body.appendChild(ov); calcRender();
+}
+function calcFechar() { const ov = document.querySelector('#calc-ov'); if (ov) ov.remove(); CALC_OVERLAY = false; }
+function calcAplicar() {
+  const R = calcConta(CALC);
+  R.linhas.forEach(l => { if (ME.etapas.includes(l.k)) cfgDe(l.k).preco = fmtInput(l.fin); });
+  if (CALC.area && !ME.ac_ni && !String(ME.area_construida).trim()) ME.area_construida = CALC.area;
+  calcFechar(); renderMontagem(); toast('Valores aplicados nas etapas — confira e salve a proposta');
+}
+
 function renderPAba() {
   const c = $('#pconteudo');
   if (pAba === 'rascunhos') { c.innerHTML = abaRascunhos(); return; }
+  if (pAba === 'calculo') { c.innerHTML = '<div class="bd"></div>'; CALC_OVERLAY = false; if (!CALC || CALC.vinculo) CALC = calcNovo(); c.innerHTML = calcHTML(); c.style.padding = '14px'; return; }
+  c.style.padding = '';
   const filtros = pAba === 'todas'
     ? `<div class="tools" style="margin-bottom:10px">
         <div class="seg">${['', 'aguardando', 'fechada', 'nao_fechada', 'cancelada'].map(s => `<button class="${pStatus === s ? 'on' : ''}" onclick="pStatus='${s}';renderPAba()">${s ? PST[s] : 'todas'}</button>`).join('')}</div>
@@ -1266,7 +1433,7 @@ function renderMontagem() {
           <label class="sm" style="display:flex;gap:6px;align-items:center;margin-top:6px;cursor:pointer;font-weight:normal;color:var(--ink,#231f20)">${chk(ME.ac_ni, `onchange="mAreaNI('ac', this.checked)"`)} Área não informada</label></div></div>
       <div class="mute sm">Quando marcar "Área não informada", a observação entra na descrição da proposta (resumo e objeto).</div>
     </div></div>
-    <div class="panel"><div class="hd"><h2>Escopo, prazo e valor</h2><span class="mute sm">Marque as etapas; os itens já vêm marcados — desmarque o que não entra.</span></div><div class="bd">
+    <div class="panel"><div class="hd"><h2>Escopo, prazo e valor</h2><span class="mute sm">Marque as etapas; os itens já vêm marcados — desmarque o que não entra.</span><button class="btn" style="margin-left:auto" onclick="calcDaMontagem()">Calcular valores pela área</button></div><div class="bd">
       ${etapasOrdem().map(([k, e]) => { const on = ME.etapas.includes(k); const c = on ? cfgDe(k) : null; const jt = on && juntoAtivo(k); return `
         <div style="border:1px solid #e3e0d8;border-radius:8px;padding:10px 12px;margin-bottom:10px;${on ? 'background:#f5f9fd' : ''}">
           <label style="display:flex;gap:8px;align-items:center;font-weight:600;cursor:pointer">${chk(on, `onchange="mEtapa('${k}', this.checked)"`)} ${esc(e.nome)}</label>
