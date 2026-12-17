@@ -1168,6 +1168,7 @@ function calcDaMontagem() {
   const area = ME.ac_ni ? '' : ME.area_construida;
   const ks = ME.etapas.filter(k => !juntoAtivo(k));
   CALC = calcNovo(ks, area, {nome: [ME.numero, ME.cliente].filter(Boolean).join(' · '), vmin: String(ME.valor_minimo).trim() ? calcNum(ME.valor_minimo) : null});
+  if (ME.etapas.includes('E2') && juntoAtivo('E2')) { const e1 = CALC.etapas.find(e => e.k === 'E1'); if (e1) e1.pct += CALC_PCT[CALC.curva].E2 || 0; }  // EVTL + EP num item só
   ks.forEach((k, i) => { const v = String(cfgDe(k).preco).trim(); if (v) CALC.etapas[i].final = v; });
   CALC_OVERLAY = true;
   const ov = document.createElement('div'); ov.id = 'calc-ov';
