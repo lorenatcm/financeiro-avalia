@@ -1044,7 +1044,7 @@ function calcCurvaAuto(etapas) {
   return etapas.length && etapas.every(k => B[k] && B[k].tipo === 'estudo') ? 'evtl' : 'proj';
 }
 function calcNovo(etapas, area, vinculo) {
-  const ks = etapas && etapas.length ? etapas : ['E2', 'E3', 'E4', 'E6'];
+  const ks = etapas && etapas.length ? etapas : ['E2', 'E3', 'E4', 'E6', 'E8'];
   const cv = calcCurvaAuto(ks);
   return {area: area || '', curva: cv, rm2: '', ajuste: 0, vinculo: vinculo || null, nome: '', descGeral: '',
     etapas: ks.map(k => ({k, pct: CALC_PCT[cv][k] ?? 10, final: ''}))};
