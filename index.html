@@ -1028,6 +1028,7 @@ const CALC_HIST = [["0126001","Semep",30000,9.5,"evtl","2D","Aguardando"],["0126
 // % de cada etapa sobre o valor base (área × R$/m²). Base histórica: EP 10 · PB 40 · PL 20 · PE 30 = 100%.
 const CALC_PCT = {proj: {E1: 5, E2: 10, E3: 40, E4: 20, E5: 10, E6: 20, E8: 10, E7: 10}, evtl: {E1: 60, E2: 40}};
 const CALC_LS = 'avalia_calc_cenarios_v1';
+const calcChk = (on, attrs) => `<input type="checkbox" style="width:auto;margin:0" ${on ? 'checked' : ''} ${attrs}>`;
 // Formato: valor do A1 equivalente (padrão R$ 2.800, o mais usado em 2026) × fator do formato × quantidade × % cobrado (revisão: 10% a 100%).
 const CALC_FMT = {A2: 0.5, A1: 1, A0: 2, 'A0+': 3};
 // Tramitação: meses × horas/mês × valor hora (mais comum em 2026: 8 meses, 4 h/mês, R$ 300/h).
@@ -1145,7 +1146,7 @@ function calcHTML() {
     <span class="sm">Desconto geral:</span><input style="width:70px" inputmode="decimal" value="${esc(String(C.descGeral || ''))}" placeholder="%" onchange="calcDescGeral(this.value)">
     <button class="btn" onclick="CALC.etapas.forEach(e=>e.final='');CALC.descGeral='';calcRender()">Limpar descontos</button>
   </div>
-  <div class="panel" style="margin-top:12px"><div class="hd"><h2>Tramitação</h2><label class="sm" style="display:flex;gap:6px;align-items:center;cursor:pointer;margin-left:auto">${chk(!!(C.tram && C.tram.on), `onchange="CALC.tram.on=this.checked;calcRender()"`)} incluir na proposta</label></div>
+  <div class="panel" style="margin-top:12px"><div class="hd"><h2>Tramitação</h2><label class="sm" style="display:flex;gap:6px;align-items:center;cursor:pointer;margin-left:auto">${calcChk(!!(C.tram && C.tram.on), `onchange="CALC.tram.on=this.checked;calcRender()"`)} incluir na proposta</label></div>
     ${C.tram && C.tram.on ? `<div class="bd"><div class="row3" style="grid-template-columns:1fr 1fr 1fr 1fr">
       <div class="f"><label>Tempo estimado de aprovação (meses)</label><input inputmode="decimal" value="${esc(String(C.tram.meses))}" onchange="CALC.tram.meses=this.value;calcRender()"></div>
       <div class="f"><label>Horas por mês</label><input inputmode="decimal" value="${esc(String(C.tram.horas))}" onchange="CALC.tram.horas=this.value;calcRender()"></div>
