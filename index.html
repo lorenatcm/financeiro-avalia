@@ -1028,6 +1028,9 @@ const CALC_HIST = [["0126001","Semep",30000,9.5,"evtl","2D","Aguardando"],["0126
 // % de cada etapa sobre o valor base (área × R$/m²). Base histórica: EP 10 · PB 40 · PL 20 · PE 30 = 100%.
 const CALC_PCT = {proj: {E1: 5, E2: 10, E3: 40, E4: 20, E5: 10, E6: 20, E8: 10, E7: 10}, evtl: {E1: 60, E2: 40}};
 const CALC_LS = 'avalia_calc_cenarios_v1';
+// Formato: valor do A1 equivalente (padrão R$ 2.800, o mais usado em 2026) × fator do formato × quantidade × % cobrado (revisão: 10% a 100%).
+const CALC_FMT = {A2: 0.5, A1: 1, A0: 2, 'A0+': 3};
+// Tramitação: meses × horas/mês × valor hora (mais comum em 2026: 8 meses, 4 h/mês, R$ 300/h).
 let CALC = null, CALC_OVERLAY = false;
 
 const calcRm2Curva = (c, area) => area > 0 ? CALC_CURVAS[c].a * Math.pow(area, CALC_CURVAS[c].b) : 0;
@@ -1046,14 +1049,19 @@ function calcCurvaAuto(etapas) {
 function calcNovo(etapas, area, vinculo) {
   const ks = etapas && etapas.length ? etapas : ['E2', 'E3', 'E4', 'E6', 'E8'];
   const cv = calcCurvaAuto(ks);
-  return {area: area || '', curva: cv, rm2: '', ajuste: 0, vinculo: vinculo || null, nome: '', descGeral: '',
+  return {area: area || '', curva: cv, rm2: '', ajuste: 0, vinculo: vinculo || null, nome: '', descGeral: '', metodo: 'area', a1: '2.800,00',
+    formatos: [{desc: '', tipo: 'A1', qtd: '', pct: 100}], tram: {on: false, meses: 8, horas: 4, valor: '300,00'},
     etapas: ks.map(k => ({k, pct: CALC_PCT[cv][k] ?? 10, final: ''}))};
 }
 function calcConta(C) {
   const area = calcNum(C.area), cv = CALC_CURVAS[C.curva];
   const rm2Ref = calcRm2Curva(C.curva, area);
   const rm2 = String(C.rm2).trim() ? calcNum(C.rm2) : rm2Ref * (1 + (+C.ajuste || 0) / 100);
-  const base = area * rm2;
+  const a1 = calcNum(C.a1);
+  const fmts = (C.formatos || []).map(f => ({...f, sub: calcNum(f.qtd) * (CALC_FMT[f.tipo] || 1) * a1 * calcNum(f.pct) / 100}));
+  const porFormato = C.metodo === 'formato';
+  const base = porFormato ? fmts.reduce((s, f) => s + f.sub, 0) : area * rm2;
+  const tr = C.tram || {}, tramTot = tr.on ? calcNum(tr.meses) * calcNum(tr.horas) * calcNum(tr.valor) : 0;
   const linhas = C.etapas.map(e => {
     const prop = Math.round(base * (+e.pct || 0) / 100 / 100) * 100;   // arredonda em R$ 100
     const fin = String(e.final).trim() ? calcNum(e.final) : prop;
@@ -1064,8 +1072,8 @@ function calcConta(C) {
   const pctBase = C.etapas.reduce((s, e) => s + (+e.pct || 0), 0) || 100;
   const rm2Fin = area ? totFin / area * (100 / pctBase) : 0;
   const ratio = rm2Ref ? rm2Fin / rm2Ref : 0;
-  const sinal = !area ? '' : ratio >= 0.98 ? 'ok' : ratio >= cv.piso ? 'atencao' : 'baixo';
-  return {area, rm2Ref, rm2, base, linhas, totProp, totFin, descTot: totProp ? 1 - totFin / totProp : 0, rm2Fin, ratio, sinal, pctBase};
+  const sinal = !area || porFormato ? '' : ratio >= 0.98 ? 'ok' : ratio >= cv.piso ? 'atencao' : 'baixo';
+  return {porFormato, fmts, tramTot, totGeral: totFin + tramTot, area, rm2Ref, rm2, base, linhas, totProp, totFin, descTot: totProp ? 1 - totFin / totProp : 0, rm2Fin, ratio, sinal, pctBase};
 }
 function calcVizinhos(C, n = 6) {
   const a = calcNum(C.area); if (!a) return [];
@@ -1095,16 +1103,30 @@ function calcHTML() {
   const SIN = {ok: ['#2b8a3e', 'Dentro da referência'], atencao: ['#e67700', 'Abaixo da curva, acima do piso'], baixo: ['#c92a2a', 'Abaixo do piso histórico']};
   const s = SIN[R.sinal];
   const vin = C.vinculo ? `<div class="note">Ligado à proposta em montagem <b>${esc(C.vinculo.nome || '')}</b>. "Aplicar nas etapas" leva os valores finais para os campos de valor (depois é só salvar a proposta).</div>` : '';
-  const vmin = C.vinculo && +C.vinculo.vmin ? `<div class="sm">Valor mínimo da proposta: <b>${brl(C.vinculo.vmin)}</b> ${R.totFin < C.vinculo.vmin ? '<span style="color:#c92a2a">— o valor final está abaixo do mínimo</span>' : ''}</div>` : '';
+  const vmin = C.vinculo && +C.vinculo.vmin ? `<div class="sm">Valor mínimo da proposta: <b>${brl(C.vinculo.vmin)}</b> ${R.totGeral < C.vinculo.vmin ? '<span style="color:#c92a2a">— o valor final está abaixo do mínimo</span>' : ''}</div>` : '';
   const todasEt = Object.entries(B).sort((a, b) => (a[1].ordem ?? 99) - (b[1].ordem ?? 99));
   const cen = calcCenarios();
-  return `${vin}
-  <div class="row3">
+  const blocoFormato = `<div class="panel" style="margin-bottom:12px"><div class="hd"><h2>Cálculo por formato</h2><span class="mute sm">valor do formato = preço cheio; na revisão, cobre a % (ex.: 10%, 50%, 100%)</span></div><div class="bd">
+    <div class="row3"><div class="f"><label>Valor do A1 equivalente (R$)</label><input inputmode="decimal" value="${esc(String(C.a1))}" onchange="CALC.a1=this.value;calcRender()"></div>
+      <div class="f"><label>Equivalências</label><div class="mute sm" style="padding-top:8px">A2 = ½ A1 · A0 = 2 A1 · A0+ = 3 A1</div></div><div></div></div>
+    <div style="overflow-x:auto"><table><thead><tr><th>Descrição (ex.: legal, básico, revisão executivo)</th><th>Formato</th><th class="n">Qtd.</th><th class="n">% cobrado</th><th class="n">Valor</th><th></th></tr></thead><tbody>
+      ${R.fmts.map((f, i) => `<tr><td><input value="${esc(f.desc)}" onchange="CALC.formatos[${i}].desc=this.value"></td>
+        <td><select onchange="CALC.formatos[${i}].tipo=this.value;calcRender()">${Object.keys(CALC_FMT).map(t => `<option ${f.tipo === t ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
+        <td class="n"><input style="width:70px;text-align:right" inputmode="decimal" value="${esc(String(f.qtd))}" onchange="CALC.formatos[${i}].qtd=this.value;calcRender()"></td>
+        <td class="n"><input style="width:70px;text-align:right" inputmode="decimal" value="${esc(String(f.pct))}" onchange="CALC.formatos[${i}].pct=this.value;calcRender()"> %</td>
+        <td class="n">${brl(f.sub)}</td><td><button class="btn" onclick="CALC.formatos.splice(${i},1);calcRender()">×</button></td></tr>`).join('')}
+      <tr><td colspan="4"><button class="btn" onclick="CALC.formatos.push({desc:'',tipo:'A1',qtd:'',pct:100});calcRender()">+ linha de formato</button></td><td class="n"><b>${brl(R.base)}</b></td><td></td></tr>
+    </tbody></table></div></div></div>`;
+  const metodoSel = `<div class="tools" style="margin-bottom:10px"><span class="sm">Calcular por:</span><div class="seg">
+    <button class="${C.metodo !== 'formato' ? 'on' : ''}" onclick="CALC.metodo='area';calcRender()">Área (R$/m²)</button>
+    <button class="${C.metodo === 'formato' ? 'on' : ''}" onclick="CALC.metodo='formato';calcRender()">Formato (A1 equivalente)</button></div></div>`;
+  return `${vin}${metodoSel}${C.metodo === 'formato' ? blocoFormato : ''}
+  <div class="row3" style="${C.metodo === 'formato' ? 'display:none' : ''}">
     <div class="f"><label>Área (m²)</label><input inputmode="decimal" value="${esc(String(C.area))}" placeholder="ex.: 32.500" onchange="CALC.area=this.value;calcRender()"></div>
     <div class="f"><label>Curva de referência</label><select onchange="calcCurva(this.value)">${Object.entries(CALC_CURVAS).map(([k, c]) => `<option value="${k}" ${C.curva === k ? 'selected' : ''}>${c.nome}</option>`).join('')}</select></div>
     <div class="f"><label>Ajuste (complexidade, BIM, prazo…) %</label><input inputmode="decimal" value="${esc(String(C.ajuste || ''))}" placeholder="0" onchange="CALC.ajuste=calcNum(this.value);CALC.rm2='';calcRender()"></div>
   </div>
-  <div class="row3">
+  <div class="row3" style="${C.metodo === 'formato' ? 'display:none' : ''}">
     <div class="f"><label>R$/m² de referência (curva)</label><div style="padding:8px 0"><b>${R.rm2Ref ? 'R$ ' + calcFmt2(R.rm2Ref) : '—'}</b> <span class="mute sm">${R.area ? `faixa usual: R$ ${calcFmt2(R.rm2Ref * 0.7)} a R$ ${calcFmt2(R.rm2Ref * 1.3)}` : 'informe a área'}</span></div></div>
     <div class="f"><label>R$/m² usado (em branco = curva + ajuste)</label><input inputmode="decimal" value="${esc(String(C.rm2))}" placeholder="${R.rm2 ? calcFmt2(R.rm2) : ''}" onchange="CALC.rm2=this.value;calcRender()"></div>
     <div class="f"><label>Valor base (área × R$/m²)</label><div style="padding:8px 0"><b>${brl(R.base)}</b></div></div>
@@ -1123,7 +1145,15 @@ function calcHTML() {
     <span class="sm">Desconto geral:</span><input style="width:70px" inputmode="decimal" value="${esc(String(C.descGeral || ''))}" placeholder="%" onchange="calcDescGeral(this.value)">
     <button class="btn" onclick="CALC.etapas.forEach(e=>e.final='');CALC.descGeral='';calcRender()">Limpar descontos</button>
   </div>
-  <div class="panel" style="margin-top:12px"><div class="bd">
+  <div class="panel" style="margin-top:12px"><div class="hd"><h2>Tramitação</h2><label class="sm" style="display:flex;gap:6px;align-items:center;cursor:pointer;margin-left:auto">${chk(!!(C.tram && C.tram.on), `onchange="CALC.tram.on=this.checked;calcRender()"`)} incluir na proposta</label></div>
+    ${C.tram && C.tram.on ? `<div class="bd"><div class="row3" style="grid-template-columns:1fr 1fr 1fr 1fr">
+      <div class="f"><label>Tempo estimado de aprovação (meses)</label><input inputmode="decimal" value="${esc(String(C.tram.meses))}" onchange="CALC.tram.meses=this.value;calcRender()"></div>
+      <div class="f"><label>Horas por mês</label><input inputmode="decimal" value="${esc(String(C.tram.horas))}" onchange="CALC.tram.horas=this.value;calcRender()"></div>
+      <div class="f"><label>Valor hora (R$)</label><input inputmode="decimal" value="${esc(String(C.tram.valor))}" onchange="CALC.tram.valor=this.value;calcRender()"></div>
+      <div class="f"><label>Valor da tramitação</label><div style="padding:8px 0"><b>${brl(R.tramTot)}</b></div></div></div>
+      <div class="mute sm">${calcNum(C.tram.meses)} meses × ${calcNum(C.tram.horas)} h/mês = ${calcNum(C.tram.meses) * calcNum(C.tram.horas)} horas.${C.vinculo ? ' Ao aplicar na proposta, o valor entra somado ao Projeto Arquitetônico Legal.' : ''}</div></div>` : ''}</div>
+  <div class="tools" style="justify-content:flex-end;margin-top:8px"><span>Total da proposta${R.tramTot ? ' (etapas + tramitação)' : ''}: <b style="font-size:18px">${brl(R.totGeral)}</b></span></div>
+  <div class="panel" style="margin-top:12px;${C.metodo === 'formato' ? 'display:none' : ''}"><div class="bd">
     <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">
       <div><div class="mute sm">R$/m² final</div><div style="font-size:22px;font-weight:600">${R.area ? 'R$ ' + calcFmt2(R.rm2Fin) : '—'}</div></div>
       <div><div class="mute sm">em relação à curva</div><div style="font-size:22px;font-weight:600">${R.area ? Math.round(R.ratio * 100) + '%' : '—'}</div></div>
@@ -1135,14 +1165,14 @@ function calcHTML() {
     <input style="width:220px" placeholder="nome do cenário (ex.: com 8% de desconto)" value="${esc(C.nome || '')}" onchange="CALC.nome=this.value">
     <button class="btn" onclick="calcSalvarCenario()">Salvar cenário</button>
   </div>
-  <div class="calc2" style="margin-top:14px">
+  <div class="calc2" style="margin-top:14px;${C.metodo === 'formato' ? 'display:none' : ''}">
     <div><h3 style="margin:0 0 6px">Histórico 2026 — ${CALC_CURVAS[C.curva].nome}</h3>${calcGrafico(C, R)}</div>
     <div><h3 style="margin:0 0 6px">Propostas de área parecida</h3>
       ${calcVizinhos(C).length ? `<table><thead><tr><th>Nº</th><th>Cliente</th><th class="n">Área</th><th class="n">R$/m²</th><th>Status</th></tr></thead><tbody>${calcVizinhos(C).map(h => `<tr><td>${esc(h[0])}</td><td>${esc(h[1])}</td><td class="n">${h[2].toLocaleString('pt-BR')}</td><td class="n">${calcFmt2(h[3])}</td><td>${esc(h[6])}</td></tr>`).join('')}</tbody></table>` : '<div class="mute sm">Informe a área.</div>'}
     </div>
   </div>
   ${cen.length ? `<h3 style="margin:16px 0 6px">Cenários salvos (neste navegador)</h3><div style="overflow-x:auto"><table><thead><tr><th>Cenário</th><th class="n">Área</th><th class="n">Calculado</th><th class="n">Final</th><th class="n">Desconto</th><th class="n">R$/m² final</th><th></th></tr></thead><tbody>
-    ${cen.map((c, i) => { const r = calcConta(c.calc); return `<tr><td>${esc(c.nome)}<div class="mute sm">${esc(c.quando)}</div></td><td class="n">${r.area.toLocaleString('pt-BR')}</td><td class="n">${brl(r.totProp)}</td><td class="n">${brl(r.totFin)}</td><td class="n">${r.descTot > 0.0001 ? pct(r.descTot) : '—'}</td><td class="n">${calcFmt2(r.rm2Fin)}</td>
+    ${cen.map((c, i) => { const r = calcConta(c.calc); return `<tr><td>${esc(c.nome)}<div class="mute sm">${esc(c.quando)}</div></td><td class="n">${r.area.toLocaleString('pt-BR')}</td><td class="n">${brl(r.totProp)}</td><td class="n">${brl(r.totGeral)}</td><td class="n">${r.descTot > 0.0001 ? pct(r.descTot) : '—'}</td><td class="n">${r.porFormato ? 'formato' : calcFmt2(r.rm2Fin)}</td>
       <td><button class="btn" onclick="calcAbrirCenario(${i})">Abrir</button> <button class="btn" onclick="calcApagarCenario(${i})">×</button></td></tr>`; }).join('')}
   </tbody></table></div>` : ''}`;
 }
@@ -1156,7 +1186,7 @@ function calcSalvarCenario() {
   L.unshift({nome: CALC.nome || `Cenário ${L.length + 1}`, quando: new Date().toLocaleString('pt-BR').slice(0, 16), calc});
   calcGuardar(L); toast('Cenário salvo'); calcRender();
 }
-function calcAbrirCenario(i) { const c = calcCenarios()[i]; if (!c) return; CALC = {...JSON.parse(JSON.stringify(c.calc)), vinculo: CALC.vinculo}; calcRender(); }
+function calcAbrirCenario(i) { const c = calcCenarios()[i]; if (!c) return; CALC = {...calcNovo(), ...JSON.parse(JSON.stringify(c.calc)), vinculo: CALC.vinculo}; calcRender(); }
 function calcApagarCenario(i) { const L = calcCenarios(); L.splice(i, 1); calcGuardar(L); calcRender(); }
 function calcRender() {
   const el = CALC_OVERLAY ? document.querySelector('#calc-ov .calc-corpo') : $('#pconteudo');
@@ -1179,7 +1209,8 @@ function calcDaMontagem() {
 function calcFechar() { const ov = document.querySelector('#calc-ov'); if (ov) ov.remove(); CALC_OVERLAY = false; }
 function calcAplicar() {
   const R = calcConta(CALC);
-  R.linhas.forEach(l => { if (ME.etapas.includes(l.k)) cfgDe(l.k).preco = fmtInput(l.fin); });
+  R.linhas.forEach(l => { if (ME.etapas.includes(l.k)) cfgDe(l.k).preco = fmtInput(l.fin + (l.k === 'E4' ? R.tramTot : 0)); });
+  if (R.tramTot && !ME.etapas.includes('E4')) toast('A tramitação não foi aplicada: marque o Projeto Arquitetônico Legal');
   if (CALC.area && !ME.ac_ni && !String(ME.area_construida).trim()) ME.area_construida = CALC.area;
   calcFechar(); renderMontagem(); toast('Valores aplicados nas etapas — confira e salve a proposta');
 }
