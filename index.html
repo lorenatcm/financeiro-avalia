@@ -285,7 +285,7 @@ function irPara(m) {
 }
 // "Atualizar" recarrega a página inteira: assim uma aba aberta antes de uma mudança no painel pega a versão nova.
 function atualizar() { location.reload(); }
-const VERSAO_PAINEL = '20261221110000';
+const VERSAO_PAINEL = '20261221115000';
 // Ao voltar para a aba, se saiu versão nova do painel, recarrega sozinho.
 async function versaoNova() {
   try {
@@ -2747,7 +2747,7 @@ function abaPagamentos() {
         : v.status === 'aprovada' && ct ? `<input type="checkbox" onclick="event.preventDefault();okPagamento('${ct.id}')" title="Dar ok no pagamento">`
         : `<input type="checkbox" disabled title="Aprove a medição primeiro">`;
       return `<tr><td style="text-align:center">${chk}</td><td>${esc(v.nome)}</td><td class="n">${brl(v.valor)}</td>
-        <td class="hide-m sm">${n ? `NF ${esc(n.numero || '')}${n.confere === false ? ' <span class="late">divergente</span>' : ''}` : '<span class="mute">aguardando</span>'}</td>
+        <td class="hide-m sm">${n ? `NF ${esc(n.numero || '')}${n.confere === false ? ' <span class="late">divergente</span>' : ''}` : v.status === 'paga' ? '<span class="mute">—</span>' : '<span class="mute" title="A nota da pessoa ainda não foi registrada no painel">NF não registrada</span>'}</td>
         <td class="hide-m sm">${v.status === 'paga' ? `pago em ${dt(ct?.pago_em)}` : v.status === 'aprovada' ? `aprovado · pagar dia ${pagto}` : `<button class="btn sm" onclick="aprovarMedicao('${v.medicao_id}', this)">Aprovar</button>`}</td></tr>`; }).join('')}
     </tbody></table>`; };
   return `<div class="note">Marque "Pago" depois de pagar no banco. Quando todos do mês estiverem pagos, o mês vai para "Meses fechados". O painel não paga nada.</div>
@@ -2778,25 +2778,28 @@ const MESES_LONGOS = ['janeiro','fevereiro','março','abril','maio','junho','jul
 let bAno = null;
 function abaBonus() {
   const B = ED.bonus.map(b => ({...b, nome: ED.pes[b.pessoa_id]?.nome || '?'}));
-  const anos = [...new Set(B.map(b => +b.competencia.slice(0, 4)))].sort((a, b) => b - a);
-  const porAno = {}; for (const b of B) (porAno[b.competencia.slice(0, 4)] ||= []).push(b);
-  const previstos = B.filter(b => b.situacao === 'previsto').sort((a, b) => a.competencia.localeCompare(b.competencia) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  const anos = [...new Set(B.map(b => +b.ano_ref))].sort((a, b) => b - a);
+  const porAno = {}; for (const b of B) (porAno[b.ano_ref] ||= []).push(b);
+  const previstos = B.filter(b => b.situacao === 'previsto').sort((a, b) => a.ano_ref - b.ano_ref || a.nome.localeCompare(b.nome, 'pt-BR'));
   const semValor = B.filter(b => b.valor == null).length;
-  const linha = (b, comAno) => `<tr class="click" onclick="modalBonus('${b.id}')">
-      <td>${comAno ? mes(b.competencia) : MESES_LONGOS[+b.competencia.slice(5, 7) - 1]}</td><td>${esc(b.nome)}</td>
+  const quando = b => `${MESES_LONGOS[+b.competencia.slice(5, 7) - 1]}/${b.competencia.slice(0, 4)}`;
+  const linha = b => `<tr class="click" onclick="modalBonus('${b.id}')">
+      <td>${esc(b.nome)}</td>
       <td class="n">${b.valor != null ? brl(b.valor) : '<span class="late">sem valor</span>'}</td>
-      <td>${b.situacao === 'pago' ? `<span class="chip st-paga">pago${b.pago_em ? ' ' + dt(b.pago_em) : ''}</span>` : '<span class="chip st-aguardando_evento">previsto</span>'}</td>
+      <td>${b.situacao === 'pago' ? `<span class="chip st-paga">pago em ${quando(b)}</span>` : `<span class="chip st-aguardando_evento">previsto para ${quando(b)}</span>`}</td>
       <td class="hide-m sm mute">${esc(b.motivo || '')}${b.origem && b.origem !== 'painel' ? `<div>${esc(b.origem)}</div>` : ''}</td></tr>`;
+  const cab = '<thead><tr><th>Pessoa</th><th class="n">Valor</th><th>Pagamento</th><th class="hide-m">Obs.</th></tr></thead>';
   return `<div class="tools" style="margin-bottom:10px;justify-content:space-between">
-      <span class="mute sm">Clique num bônus para editar o valor, a data ou marcar como pago.${semValor ? ` <span class="late">${semValor} sem valor.</span>` : ''}</span>
+      <span class="mute sm">O bônus é do <b>ano de referência</b> (o ano trabalhado) e é pago depois, no mês indicado. Clique num bônus para editar.${semValor ? ` <span class="late">${semValor} sem valor.</span>` : ''}</span>
       <span><button class="btn" onclick="modalBonus()">+ Bônus</button> <button class="btn pri" onclick="modalProgramarBonus()">Programar bônus anual</button></span></div>
-    ${previstos.length ? `<h4 style="margin:6px 0">Programados</h4><table style="margin-bottom:16px"><thead><tr><th>Mês</th><th>Pessoa</th><th class="n">Valor</th><th>Situação</th><th class="hide-m">Obs.</th></tr></thead><tbody>
-      ${previstos.map(b => linha(b, true)).join('')}
-      <tr class="grp"><td colspan="2">Total previsto</td><td class="n">${brl(previstos.reduce((s, b) => s + num(b.valor), 0))}</td><td colspan="2"></td></tr></tbody></table>` : ''}
-    <h4 style="margin:6px 0">Histórico por ano</h4>
-    ${anos.length ? anos.map(a => { const L = porAno[a].sort((x, y) => x.competencia.localeCompare(y.competencia) || x.nome.localeCompare(y.nome, 'pt-BR'));
-      return `<details ${a === anos[0] || a === bAno ? 'open' : ''} style="margin-bottom:10px"><summary style="cursor:pointer"><b>${a}</b> <span class="mute sm">· ${L.length} bônus · ${brl(L.reduce((s, b) => s + num(b.valor), 0))}${L.some(b => b.valor == null) ? ' (há bônus sem valor)' : ''}</span></summary>
-        <table style="margin-top:6px"><thead><tr><th>Mês</th><th>Pessoa</th><th class="n">Valor</th><th>Situação</th><th class="hide-m">Obs.</th></tr></thead><tbody>${L.map(b => linha(b)).join('')}</tbody></table></details>`; }).join('')
+    ${previstos.length ? `<h4 style="margin:6px 0">Programados</h4>${[...new Set(previstos.map(b => b.ano_ref))].map(a => { const L = previstos.filter(b => b.ano_ref === a);
+      return `<div class="sm" style="margin:4px 0"><b>Referente a ${a}</b> · previsto para ${quando(L[0])}</div><table style="margin-bottom:12px">${cab}<tbody>${L.map(linha).join('')}
+      <tr class="grp"><td>Total previsto</td><td class="n">${brl(L.reduce((s, b) => s + num(b.valor), 0))}</td><td colspan="2"></td></tr></tbody></table>`; }).join('')}` : ''}
+    <h4 style="margin:6px 0">Histórico por ano de referência</h4>
+    ${anos.length ? anos.map(a => { const L = porAno[a].sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR'));
+      const pg = [...new Set(L.map(quando))].join(', ');
+      return `<details ${a === bAno ? 'open' : ''} style="margin-bottom:10px"><summary style="cursor:pointer"><b>Referente a ${a}</b> <span class="mute sm">· ${L.every(b => b.situacao === 'pago') ? 'pago' : 'previsto'} em ${pg} · ${L.length} bônus · ${brl(L.reduce((s, b) => s + num(b.valor), 0))}${L.some(b => b.valor == null) ? ' (há bônus sem valor)' : ''}</span></summary>
+        <table style="margin-top:6px">${cab}<tbody>${L.map(linha).join('')}</tbody></table></details>`; }).join('')
       : '<div class="empty">Nenhum bônus registrado.</div>'}`;
 }
 function selPessoas(id, atual) {
@@ -2804,11 +2807,12 @@ function selPessoas(id, atual) {
   return `<select id="${id}"><option value="">escolha…</option>${L.map(p => `<option value="${p.id}" ${p.id === atual ? 'selected' : ''}>${esc(p.nome)}${p.ativo ? '' : ' (inativa)'}</option>`).join('')}</select>`;
 }
 function modalBonus(bid) {
-  const b = bid ? ED.bonus.find(x => x.id === bid) : {situacao: 'previsto', competencia: hoje().slice(0, 4) + '-12-01'};
+  const b = bid ? ED.bonus.find(x => x.id === bid) : {situacao: 'previsto', ano_ref: +hoje().slice(0, 4), competencia: (+hoje().slice(0, 4) + 1) + '-02-01'};
   abrir(`${cab(bid ? 'Bônus' : 'Novo bônus')}<div class="bd"><div class="err" id="merr"></div>
     ${b.origem && b.origem !== 'painel' ? `<div class="note">Origem: ${esc(b.origem)}</div>` : ''}
-    <div class="row"><div class="f"><label>Pessoa</label>${selPessoas('bp', b.pessoa_id)}</div>
-      <div class="f"><label>Mês do bônus</label><input type="month" id="bm" value="${(b.competencia || '').slice(0, 7)}"></div></div>
+    <div class="f"><label>Pessoa</label>${selPessoas('bp', b.pessoa_id)}</div>
+    <div class="row"><div class="f"><label>Referente ao ano</label><input type="number" id="ba" min="2000" max="2100" value="${b.ano_ref || (+hoje().slice(0, 4))}"></div>
+      <div class="f"><label>Mês do pagamento</label><input type="month" id="bm" value="${(b.competencia || '').slice(0, 7)}"></div></div>
     <div class="row"><div class="f"><label>Valor (R$)</label><input id="bv" inputmode="decimal" value="${b.valor != null ? fmtInput(b.valor) : ''}" placeholder="vazio = ainda não sei"></div>
       <div class="f"><label>Situação</label><select id="bs"><option value="previsto" ${b.situacao === 'previsto' ? 'selected' : ''}>previsto</option><option value="pago" ${b.situacao === 'pago' ? 'selected' : ''}>pago</option></select></div></div>
     <div class="row"><div class="f"><label>Pago em (opcional)</label><input type="date" id="bd" value="${b.pago_em || ''}" max="${hoje()}"></div>
@@ -2820,9 +2824,9 @@ function modalBonus(bid) {
     const v = $('#bv').value.trim() ? parseValor($('#bv').value) : null;
     if ($('#bv').value.trim() && (v == null || +v <= 0)) return mostrarErro('Valor inválido. Ex.: 1.500,00');
     try {
-      await rpcEq('painel_salvar_bonus', {p: {id: bid || null, pessoa_id: $('#bp').value, competencia: $('#bm').value + '-01', valor: v,
+      await rpcEq('painel_salvar_bonus', {p: {id: bid || null, pessoa_id: $('#bp').value, competencia: $('#bm').value + '-01', ano_ref: $('#ba').value, valor: v,
         situacao: $('#bs').value, pago_em: $('#bd').value || null, motivo: $('#bo').value.trim()}}, ev.target);
-      bAno = $('#bm').value.slice(0, 4); fechar(); toast('Bônus salvo'); await carregarEq();
+      bAno = +$('#ba').value; fechar(); toast('Bônus salvo'); await carregarEq();
     } catch (e) { mostrarErro(erroAmigavel(e)); }
   };
 }
@@ -2834,17 +2838,19 @@ async function excluirBonus(bid, btn) {
 function modalProgramarBonus() {
   const A = ativas();
   abrir(`${cab('Programar bônus anual')}<div class="bd"><div class="err" id="merr"></div>
-    <div class="note">Cria um bônus "previsto" para cada pessoa ativa (${A.map(p => esc(p.nome.split(' ')[0])).join(', ')}) no mês escolhido. Quem já tem bônus nesse mês não é repetido. Depois dá para ajustar o valor de cada um.</div>
-    <div class="row"><div class="f"><label>Mês</label><input type="month" id="pm" value="${hoje().slice(0, 4)}-12"></div>
-      <div class="f"><label>Valor por pessoa (R$)</label><input id="pv" inputmode="decimal" placeholder="vazio = definir depois"></div></div>
-    <div class="f"><label>Observação</label><input id="po" value="bônus de fim de ano"></div>
+    <div class="note">Cria um bônus "previsto" para cada pessoa ativa (${A.map(p => esc(p.nome.split(' ')[0])).join(', ')}) referente ao ano escolhido. Quem já tem bônus desse ano não é repetido. Depois dá para ajustar o valor de cada um.</div>
+    <div class="row"><div class="f"><label>Referente ao ano</label><input type="number" id="pa" min="2000" max="2100" value="${hoje().slice(0, 4)}"></div>
+      <div class="f"><label>Mês do pagamento</label><input type="month" id="pm" value="${+hoje().slice(0, 4) + 1}-02"></div></div>
+    <div class="row">
+      <div class="f"><label>Valor por pessoa (R$)</label><input id="pv" inputmode="decimal" placeholder="vazio = definir depois"></div>
+      <div class="f"><label>Observação</label><input id="po" value="bônus anual"></div></div>
     </div><div class="ft"><button class="btn" onclick="fechar()">Cancelar</button><button class="btn pri" id="ok">Programar</button></div>`);
   $('#ok').onclick = async ev => {
     if (!$('#pm').value) return mostrarErro('Informe o mês.');
     const v = $('#pv').value.trim() ? parseValor($('#pv').value) : null;
     if ($('#pv').value.trim() && (v == null || +v <= 0)) return mostrarErro('Valor inválido.');
-    try { const n = await rpcEq('painel_programar_bonus', {p_competencia: $('#pm').value + '-01', p_valor: v, p_motivo: $('#po').value.trim()}, ev.target);
-      fechar(); toast(n ? `${n} bônus programado(s)` : 'Nada novo: todos já tinham bônus nesse mês'); await carregarEq(); }
+    try { const n = await rpcEq('painel_programar_bonus', {p_competencia: $('#pm').value + '-01', p_valor: v, p_motivo: $('#po').value.trim(), p_ano_ref: +$('#pa').value}, ev.target);
+      fechar(); toast(n ? `${n} bônus programado(s)` : 'Nada novo: todos já tinham bônus desse ano'); await carregarEq(); }
     catch (e) { mostrarErro(erroAmigavel(e)); }
   };
 }
