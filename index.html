@@ -285,7 +285,7 @@ function irPara(m) {
 }
 // "Atualizar" recarrega a página inteira: assim uma aba aberta antes de uma mudança no painel pega a versão nova.
 function atualizar() { location.reload(); }
-const VERSAO_PAINEL = '20261207201206';
+const VERSAO_PAINEL = '20261221110000';
 // Ao voltar para a aba, se saiu versão nova do painel, recarrega sozinho.
 async function versaoNova() {
   try {
@@ -2536,7 +2536,7 @@ async function tudoEq(tabela, select) {
 async function carregarEq() {
   if (!ED) $('#app').innerHTML = `<div class="wrap"><div class="empty">Carregando…</div></div>`;
   try {
-    const [pessoas, valores, medicoes, vmed, lanc, contas, fixas, notas, ausencias, margem, reaj, pend, aguardNf, diverg, sens, contratos, fatCli] = await Promise.all([
+    const [pessoas, valores, medicoes, vmed, lanc, contas, fixas, notas, ausencias, margem, reaj, pend, aguardNf, diverg, sens, contratos, fatCli, bonus] = await Promise.all([
       tudoEq('pessoas', 'id,nome,funcao,email,razao_social,modelo,jornada_horas_dia,inicio,saida,ativo,observacao,conferir,conferir_motivo'),
       tudoEq('valores', '*'),
       tudoEq('medicoes', '*'),
@@ -2554,6 +2554,7 @@ async function carregarEq() {
       sbe.rpc('painel_sensiveis_parcial').then(r => { if (r.error) throw r.error; return r.data || []; }),
       tudo('propostas', 'id,cliente_id,numero,titulo,situacao'),
       tudo('clientes', 'id,nome'),
+      tudoEq('bonus', '*'),
     ]);
     const nomeCli = Object.fromEntries(fatCli.map(c => [c.id, c.nome]));
     const contr = Object.fromEntries(contratos.map(c => [c.id, {...c, cliente: nomeCli[c.cliente_id] || '?'}]));
@@ -2571,7 +2572,7 @@ async function carregarEq() {
     for (const v of vmed) { v.m = med[v.medicao_id]; v.pessoa = pes[v.m?.pessoa_id]; v.lanc = []; }
     const vmedId = Object.fromEntries(vmed.map(v => [v.medicao_id, v]));
     for (const l of lanc) { l.contrato = contr[l.proposta_id] || null; l.med = vmedId[l.medicao_id]; l.med?.lanc.push(l); }
-    ED = {pes, vmed, lanc, contas, fixas, notas, margem, reaj, pend, aguardNf, diverg, contr,
+    ED = {pes, vmed, lanc, contas, fixas, notas, margem, reaj, pend, aguardNf, diverg, contr, bonus,
           comps: [...new Set(vmed.map(v => v.competencia))].sort().reverse()};
     const atual = h.slice(0, 7) + '-01';
     if (!eComp || !ED.comps.includes(eComp)) eComp = ED.comps.includes(atual) ? atual : (ED.comps[0] || atual);
@@ -2602,7 +2603,7 @@ function tempoCasa(ini, fim) {
   return [y ? `${y} ano${y > 1 ? 's' : ''}` : '', m ? `${m} ${m > 1 ? 'meses' : 'mês'}` : ''].filter(Boolean).join(' e ') || 'menos de 1 mês';
 }
 
-// ---- Área Equipe em 3 abas (pedido da Lorena, 01/12/2026): Equipe · Mês atual · Pagamentos (+ meses fechados)
+// ---- Área Equipe em abas (pedido da Lorena, 01/12/2026): Equipe · Mês atual · Pagamentos (+ meses fechados) · Bônus (21/12/2026)
 const mesesDesde = d => { if (!d) return null; const a = new Date(d + 'T12:00:00Z'), b = new Date(hoje() + 'T12:00:00Z');
   let m = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth(); if (b.getUTCDate() < a.getUTCDate()) m--; return m; };
 const reajVencido = p => p.ativo && p.atual && mesesDesde(p.atual.vigente_desde) >= 12;
@@ -2632,7 +2633,7 @@ function renderEq() {
   const naoPagas = ED.vmed.filter(v => abertos.includes(v.competencia) && v.status !== 'paga');
   const venc = A.filter(reajVencido);
   const pend = pendenciasEq();
-  if (!['equipe', 'mes', 'pagamentos'].includes(eAba)) eAba = 'equipe';
+  if (!['equipe', 'mes', 'pagamentos', 'bonus'].includes(eAba)) eAba = 'equipe';
   $('#app').innerHTML = `
   <div class="wrap">
     ${cabecalho()}
@@ -2647,6 +2648,7 @@ function renderEq() {
         ${eTab('equipe', 'Equipe', A.length)}
         ${eTab('mes', ma ? `Mês atual · ${mes(ma)}` : 'Mês atual', null)}
         ${eTab('pagamentos', 'Pagamentos', naoPagas.length || null)}
+        ${eTab('bonus', 'Bônus', ED.bonus.filter(b => b.situacao === 'previsto').length || null)}
       </div>
       <div id="econteudo"></div>
     </div>
@@ -2656,7 +2658,7 @@ function renderEq() {
 const eTab = (id, nome, n) => `<button class="tab ${eAba === id ? 'on' : ''}" onclick="eAba='${id}';renderEq()">${nome}${n != null ? `<span class="n">${n}</span>` : ''}</button>`;
 
 function renderEAba() {
-  $('#econteudo').innerHTML = `<div class="bd">${({equipe: abaEquipe, mes: eqAbaMes, pagamentos: abaPagamentos}[eAba] || abaEquipe)()}</div>`;
+  $('#econteudo').innerHTML = `<div class="bd">${({equipe: abaEquipe, mes: eqAbaMes, pagamentos: abaPagamentos, bonus: abaBonus}[eAba] || abaEquipe)()}</div>`;
 }
 
 function abaEquipe() {
@@ -2766,6 +2768,83 @@ function okPagamento(cid) {
   $('#ok').onclick = async ev => {
     if (!$('#pd').value) return mostrarErro('Informe a data.');
     try { await rpcEq('painel_pagar_conta', {p_conta: cid, p_data: $('#pd').value, p_valor: null}, ev.target); fechar(); toast('Pagamento registrado'); await carregarEq(); }
+    catch (e) { mostrarErro(erroAmigavel(e)); }
+  };
+}
+
+// ---- Bônus (pedido da Lorena, 21/12/2026): histórico por ano (mês, valor, pessoa) e programação anual.
+// Histórico inicial vindo do Trello (quadro Agenda Semanal); o Trello não guardava valores.
+const MESES_LONGOS = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+let bAno = null;
+function abaBonus() {
+  const B = ED.bonus.map(b => ({...b, nome: ED.pes[b.pessoa_id]?.nome || '?'}));
+  const anos = [...new Set(B.map(b => +b.competencia.slice(0, 4)))].sort((a, b) => b - a);
+  const porAno = {}; for (const b of B) (porAno[b.competencia.slice(0, 4)] ||= []).push(b);
+  const previstos = B.filter(b => b.situacao === 'previsto').sort((a, b) => a.competencia.localeCompare(b.competencia) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  const semValor = B.filter(b => b.valor == null).length;
+  const linha = (b, comAno) => `<tr class="click" onclick="modalBonus('${b.id}')">
+      <td>${comAno ? mes(b.competencia) : MESES_LONGOS[+b.competencia.slice(5, 7) - 1]}</td><td>${esc(b.nome)}</td>
+      <td class="n">${b.valor != null ? brl(b.valor) : '<span class="late">sem valor</span>'}</td>
+      <td>${b.situacao === 'pago' ? `<span class="chip st-paga">pago${b.pago_em ? ' ' + dt(b.pago_em) : ''}</span>` : '<span class="chip st-aguardando_evento">previsto</span>'}</td>
+      <td class="hide-m sm mute">${esc(b.motivo || '')}${b.origem && b.origem !== 'painel' ? `<div>${esc(b.origem)}</div>` : ''}</td></tr>`;
+  return `<div class="tools" style="margin-bottom:10px;justify-content:space-between">
+      <span class="mute sm">Clique num bônus para editar o valor, a data ou marcar como pago.${semValor ? ` <span class="late">${semValor} sem valor.</span>` : ''}</span>
+      <span><button class="btn" onclick="modalBonus()">+ Bônus</button> <button class="btn pri" onclick="modalProgramarBonus()">Programar bônus anual</button></span></div>
+    ${previstos.length ? `<h4 style="margin:6px 0">Programados</h4><table style="margin-bottom:16px"><thead><tr><th>Mês</th><th>Pessoa</th><th class="n">Valor</th><th>Situação</th><th class="hide-m">Obs.</th></tr></thead><tbody>
+      ${previstos.map(b => linha(b, true)).join('')}
+      <tr class="grp"><td colspan="2">Total previsto</td><td class="n">${brl(previstos.reduce((s, b) => s + num(b.valor), 0))}</td><td colspan="2"></td></tr></tbody></table>` : ''}
+    <h4 style="margin:6px 0">Histórico por ano</h4>
+    ${anos.length ? anos.map(a => { const L = porAno[a].sort((x, y) => x.competencia.localeCompare(y.competencia) || x.nome.localeCompare(y.nome, 'pt-BR'));
+      return `<details ${a === anos[0] || a === bAno ? 'open' : ''} style="margin-bottom:10px"><summary style="cursor:pointer"><b>${a}</b> <span class="mute sm">· ${L.length} bônus · ${brl(L.reduce((s, b) => s + num(b.valor), 0))}${L.some(b => b.valor == null) ? ' (há bônus sem valor)' : ''}</span></summary>
+        <table style="margin-top:6px"><thead><tr><th>Mês</th><th>Pessoa</th><th class="n">Valor</th><th>Situação</th><th class="hide-m">Obs.</th></tr></thead><tbody>${L.map(b => linha(b)).join('')}</tbody></table></details>`; }).join('')
+      : '<div class="empty">Nenhum bônus registrado.</div>'}`;
+}
+function selPessoas(id, atual) {
+  const L = Object.values(ED.pes).sort((a, b) => (b.ativo - a.ativo) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  return `<select id="${id}"><option value="">escolha…</option>${L.map(p => `<option value="${p.id}" ${p.id === atual ? 'selected' : ''}>${esc(p.nome)}${p.ativo ? '' : ' (inativa)'}</option>`).join('')}</select>`;
+}
+function modalBonus(bid) {
+  const b = bid ? ED.bonus.find(x => x.id === bid) : {situacao: 'previsto', competencia: hoje().slice(0, 4) + '-12-01'};
+  abrir(`${cab(bid ? 'Bônus' : 'Novo bônus')}<div class="bd"><div class="err" id="merr"></div>
+    ${b.origem && b.origem !== 'painel' ? `<div class="note">Origem: ${esc(b.origem)}</div>` : ''}
+    <div class="row"><div class="f"><label>Pessoa</label>${selPessoas('bp', b.pessoa_id)}</div>
+      <div class="f"><label>Mês do bônus</label><input type="month" id="bm" value="${(b.competencia || '').slice(0, 7)}"></div></div>
+    <div class="row"><div class="f"><label>Valor (R$)</label><input id="bv" inputmode="decimal" value="${b.valor != null ? fmtInput(b.valor) : ''}" placeholder="vazio = ainda não sei"></div>
+      <div class="f"><label>Situação</label><select id="bs"><option value="previsto" ${b.situacao === 'previsto' ? 'selected' : ''}>previsto</option><option value="pago" ${b.situacao === 'pago' ? 'selected' : ''}>pago</option></select></div></div>
+    <div class="row"><div class="f"><label>Pago em (opcional)</label><input type="date" id="bd" value="${b.pago_em || ''}" max="${hoje()}"></div>
+      <div class="f"><label>Observação</label><input id="bo" value="${esc(b.motivo || '')}" placeholder="ex.: bônus de fim de ano"></div></div>
+    </div><div class="ft">${bid ? `<button class="btn ghost" onclick="excluirBonus('${bid}', this)">Excluir</button>` : ''}<button class="btn" onclick="fechar()">Cancelar</button><button class="btn pri" id="ok">Salvar</button></div>`);
+  $('#ok').onclick = async ev => {
+    if (!$('#bp').value) return mostrarErro('Escolha a pessoa.');
+    if (!$('#bm').value) return mostrarErro('Informe o mês.');
+    const v = $('#bv').value.trim() ? parseValor($('#bv').value) : null;
+    if ($('#bv').value.trim() && (v == null || +v <= 0)) return mostrarErro('Valor inválido. Ex.: 1.500,00');
+    try {
+      await rpcEq('painel_salvar_bonus', {p: {id: bid || null, pessoa_id: $('#bp').value, competencia: $('#bm').value + '-01', valor: v,
+        situacao: $('#bs').value, pago_em: $('#bd').value || null, motivo: $('#bo').value.trim()}}, ev.target);
+      bAno = $('#bm').value.slice(0, 4); fechar(); toast('Bônus salvo'); await carregarEq();
+    } catch (e) { mostrarErro(erroAmigavel(e)); }
+  };
+}
+async function excluirBonus(bid, btn) {
+  if (!confirm('Excluir este bônus do histórico?')) return;
+  try { await rpcEq('painel_excluir_bonus', {p_id: bid}, btn); fechar(); toast('Bônus excluído'); await carregarEq(); }
+  catch (e) { mostrarErro(erroAmigavel(e)); }
+}
+function modalProgramarBonus() {
+  const A = ativas();
+  abrir(`${cab('Programar bônus anual')}<div class="bd"><div class="err" id="merr"></div>
+    <div class="note">Cria um bônus "previsto" para cada pessoa ativa (${A.map(p => esc(p.nome.split(' ')[0])).join(', ')}) no mês escolhido. Quem já tem bônus nesse mês não é repetido. Depois dá para ajustar o valor de cada um.</div>
+    <div class="row"><div class="f"><label>Mês</label><input type="month" id="pm" value="${hoje().slice(0, 4)}-12"></div>
+      <div class="f"><label>Valor por pessoa (R$)</label><input id="pv" inputmode="decimal" placeholder="vazio = definir depois"></div></div>
+    <div class="f"><label>Observação</label><input id="po" value="bônus de fim de ano"></div>
+    </div><div class="ft"><button class="btn" onclick="fechar()">Cancelar</button><button class="btn pri" id="ok">Programar</button></div>`);
+  $('#ok').onclick = async ev => {
+    if (!$('#pm').value) return mostrarErro('Informe o mês.');
+    const v = $('#pv').value.trim() ? parseValor($('#pv').value) : null;
+    if ($('#pv').value.trim() && (v == null || +v <= 0)) return mostrarErro('Valor inválido.');
+    try { const n = await rpcEq('painel_programar_bonus', {p_competencia: $('#pm').value + '-01', p_valor: v, p_motivo: $('#po').value.trim()}, ev.target);
+      fechar(); toast(n ? `${n} bônus programado(s)` : 'Nada novo: todos já tinham bônus nesse mês'); await carregarEq(); }
     catch (e) { mostrarErro(erroAmigavel(e)); }
   };
 }
