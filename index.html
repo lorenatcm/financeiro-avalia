@@ -285,7 +285,7 @@ function irPara(m) {
 }
 // "Atualizar" recarrega a página inteira: assim uma aba aberta antes de uma mudança no painel pega a versão nova.
 function atualizar() { location.reload(); }
-const VERSAO_PAINEL = '20261221115000';
+const VERSAO_PAINEL = '20261221120500';
 // Ao voltar para a aba, se saiu versão nova do painel, recarrega sozinho.
 async function versaoNova() {
   try {
@@ -2536,7 +2536,7 @@ async function tudoEq(tabela, select) {
 async function carregarEq() {
   if (!ED) $('#app').innerHTML = `<div class="wrap"><div class="empty">Carregando…</div></div>`;
   try {
-    const [pessoas, valores, medicoes, vmed, lanc, contas, fixas, notas, ausencias, margem, reaj, pend, aguardNf, diverg, sens, contratos, fatCli, bonus] = await Promise.all([
+    const [pessoas, valores, medicoes, vmed, lanc, contas, fixas, notas, ausencias, margem, reaj, pend, aguardNf, diverg, sens, contratos, fatCli, bonus, jib] = await Promise.all([
       tudoEq('pessoas', 'id,nome,funcao,email,razao_social,modelo,jornada_horas_dia,inicio,saida,ativo,observacao,conferir,conferir_motivo'),
       tudoEq('valores', '*'),
       tudoEq('medicoes', '*'),
@@ -2555,6 +2555,7 @@ async function carregarEq() {
       tudo('propostas', 'id,cliente_id,numero,titulo,situacao'),
       tudo('clientes', 'id,nome'),
       tudoEq('bonus', '*'),
+      tudoEq('jibble_horas', 'data,email,pessoa_nome,codigo,projeto,horas,recebido_em'),
     ]);
     const nomeCli = Object.fromEntries(fatCli.map(c => [c.id, c.nome]));
     const contr = Object.fromEntries(contratos.map(c => [c.id, {...c, cliente: nomeCli[c.cliente_id] || '?'}]));
@@ -2572,7 +2573,7 @@ async function carregarEq() {
     for (const v of vmed) { v.m = med[v.medicao_id]; v.pessoa = pes[v.m?.pessoa_id]; v.lanc = []; }
     const vmedId = Object.fromEntries(vmed.map(v => [v.medicao_id, v]));
     for (const l of lanc) { l.contrato = contr[l.proposta_id] || null; l.med = vmedId[l.medicao_id]; l.med?.lanc.push(l); }
-    ED = {pes, vmed, lanc, contas, fixas, notas, margem, reaj, pend, aguardNf, diverg, contr, bonus,
+    ED = {pes, vmed, lanc, contas, fixas, notas, margem, reaj, pend, aguardNf, diverg, contr, bonus, jib,
           comps: [...new Set(vmed.map(v => v.competencia))].sort().reverse()};
     const atual = h.slice(0, 7) + '-01';
     if (!eComp || !ED.comps.includes(eComp)) eComp = ED.comps.includes(atual) ? atual : (ED.comps[0] || atual);
@@ -2633,7 +2634,7 @@ function renderEq() {
   const naoPagas = ED.vmed.filter(v => abertos.includes(v.competencia) && v.status !== 'paga');
   const venc = A.filter(reajVencido);
   const pend = pendenciasEq();
-  if (!['equipe', 'mes', 'pagamentos', 'bonus'].includes(eAba)) eAba = 'equipe';
+  if (!['equipe', 'mes', 'previa', 'pagamentos', 'bonus'].includes(eAba)) eAba = 'equipe';
   $('#app').innerHTML = `
   <div class="wrap">
     ${cabecalho()}
@@ -2647,6 +2648,7 @@ function renderEq() {
       <div class="tabs">
         ${eTab('equipe', 'Equipe', A.length)}
         ${eTab('mes', ma ? `Mês atual · ${mes(ma)}` : 'Mês atual', null)}
+        ${eTab('previa', `Prévia · ${mes(hoje().slice(0, 7) + '-01')}`, null)}
         ${eTab('pagamentos', 'Pagamentos', naoPagas.length || null)}
         ${eTab('bonus', 'Bônus', ED.bonus.filter(b => b.situacao === 'previsto').length || null)}
       </div>
@@ -2658,7 +2660,7 @@ function renderEq() {
 const eTab = (id, nome, n) => `<button class="tab ${eAba === id ? 'on' : ''}" onclick="eAba='${id}';renderEq()">${nome}${n != null ? `<span class="n">${n}</span>` : ''}</button>`;
 
 function renderEAba() {
-  $('#econteudo').innerHTML = `<div class="bd">${({equipe: abaEquipe, mes: eqAbaMes, pagamentos: abaPagamentos, bonus: abaBonus}[eAba] || abaEquipe)()}</div>`;
+  $('#econteudo').innerHTML = `<div class="bd">${({equipe: abaEquipe, mes: eqAbaMes, pagamentos: abaPagamentos, bonus: abaBonus, previa: abaPrevia}[eAba] || abaEquipe)()}</div>`;
 }
 
 function abaEquipe() {
@@ -2853,6 +2855,44 @@ function modalProgramarBonus() {
       fechar(); toast(n ? `${n} bônus programado(s)` : 'Nada novo: todos já tinham bônus desse ano'); await carregarEq(); }
     catch (e) { mostrarErro(erroAmigavel(e)); }
   };
+}
+
+// ---- Prévia do mês corrente (pedido da Lorena, 21/12/2026): horas do Jibble que chegam todo dia da
+// plataforma de tarefas (6h30) × valor vigente de cada pessoa. Só estimativa: quem vale é a medição aprovada.
+const FERIADOS = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'];
+function diasUteis(de, ate) {
+  let n = 0; for (let d = de; d <= ate; d = addDias(d, 1)) { const w = new Date(d + 'T12:00:00Z').getUTCDay(); if (w && w < 6 && !FERIADOS.includes(d.slice(5))) n++; }
+  return n;
+}
+function abaPrevia() {
+  const ini = hoje().slice(0, 7) + '-01', fim = ultimoDiaMes(ini);
+  const J = ED.jib.filter(l => l.data >= ini && l.data <= fim);
+  if (!J.length) return `<div class="empty">Ainda não chegaram horas do Jibble de ${mes(ini)}. Elas entram todo dia por volta das 6h30.</div>`;
+  const ult = J.reduce((m, l) => l.data > m ? l.data : m, ini);
+  const recebido = ED.jib.reduce((m, l) => (l.recebido_em || '') > m ? l.recebido_em : m, '');
+  const duAte = diasUteis(ini, ult), duMes = diasUteis(ini, fim);
+  const L = ativas().map(p => {
+    const hs = J.filter(l => (l.email || '').toLowerCase() === (p.email || '').toLowerCase());
+    const h = hs.reduce((s, l) => s + num(l.horas), 0);
+    const v = p.atual || {}; const proj = duAte ? h / duAte * duMes : h;
+    const calc = hh => {
+      if (p.modelo === 'mensal_fixo') return num(v.valor_mensal);
+      if (p.modelo === 'mensal_mais_extra') { const esp = num(p.jornada_horas_dia) * (hh === h ? duAte : duMes); return num(v.valor_mensal) + Math.max(0, hh - esp) * num(v.valor_hora_extra); }
+      return hh * num(v.valor_hora);
+    };
+    const porProj = {}; for (const l of hs) { const k = l.codigo ? `${l.codigo} · ${l.projeto || ''}` : (l.projeto || 'sem projeto'); porProj[k] = (porProj[k] || 0) + num(l.horas); }
+    return {p, h, proj, ate: calc(h), fimMes: calc(proj), semValor: !p.atual, porProj: Object.entries(porProj).sort((a, b) => b[1] - a[1])};
+  });
+  const semEmail = J.filter(l => !ativas().some(p => (p.email || '').toLowerCase() === (l.email || '').toLowerCase()));
+  const t = f => L.reduce((s, r) => s + r[f], 0);
+  return `<div class="note">Estimativa de ${mes(ini)} com as horas do Jibble até <b>${dt(ult)}</b> (${duAte} de ${duMes} dias úteis), vezes o valor atual de cada pessoa. A <b>projeção</b> mantém o ritmo até o fim do mês. Não é pagamento: o valor que vale é o da medição aprovada.${recebido ? ` <span class="mute">Atualizado em ${dt(recebido.slice(0, 10))} às ${recebido.slice(11, 16)} (UTC).</span>` : ''}</div>
+    <table><thead><tr><th>Pessoa</th><th class="n">Horas até agora</th><th class="n">Valor até agora</th><th class="n">Projeção do mês</th></tr></thead><tbody>
+    ${L.map(r => `<tr><td><details><summary style="cursor:pointer">${esc(r.p.nome)}</summary><div class="sm mute" style="margin:4px 0 0 12px">${r.porProj.length ? r.porProj.map(([k, h]) => `${esc(k)}: ${hrs(h)}`).join('<br>') : 'nenhuma hora lançada'}</div></details><div class="mute sm">${MODELO[r.p.modelo] || r.p.modelo} · ${valorTxt(r.p.atual, r.p.modelo)}</div></td>
+      <td class="n">${hrs(r.h)}</td><td class="n">${r.semValor ? '<span class="late">sem valor</span>' : brl(r.ate)}</td>
+      <td class="n">${r.semValor ? '—' : brl(r.fimMes)}<div class="mute sm">${hrs(r.proj)}</div></td></tr>`).join('')}
+    <tr class="grp"><td>Total</td><td class="n">${hrs(t('h'))}</td><td class="n">${brl(t('ate'))}</td><td class="n">${brl(t('fimMes'))}<div class="mute sm">${hrs(t('proj'))}</div></td></tr>
+    </tbody></table>
+    ${semEmail.length ? `<div class="mute sm" style="margin-top:8px">${hrs(semEmail.reduce((s, l) => s + num(l.horas), 0))} lançadas por e-mails que não estão no cadastro da equipe: ${esc([...new Set(semEmail.map(l => l.pessoa_nome || l.email))].join(', '))}.</div>` : ''}`;
 }
 
 function modalPessoa(id) {
