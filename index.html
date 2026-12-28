@@ -1300,7 +1300,7 @@ function abrirMontagem(id) {
     parcelas: (e.parcelas || []).join('\n'), junto: !!e.junto_com_anterior, tramitacao: !!e.tramitacao};
   ME = {id, numero: r.numero, status: r.status, base: d, cliente: d.cliente || '', contato: d.contato || '', cidade: d.cidade || '', uf: d.uf || '',
         tipo: tipoLista, tipoOutro: tipoLista === 'Outro' ? d.tipo_edificacao : '', area_terreno: d.area_terreno ?? '', area_construida: d.area_construida ?? '',
-        at_ni: !!d.area_terreno_nao_informada, ac_ni: !!d.area_construida_nao_informada, codigo_estudo: d.codigo_estudo || '', rvt: !!d.entrega_rvt, seguro: !!d.seguro_rc, revA1: !!d.revisao_a1, valor_a1: d.valor_a1 != null ? fmtInput(d.valor_a1) : '', tramExtra: !!d.tramitacao_extra, valor_tram: d.valor_tramitacao != null ? fmtInput(d.valor_tramitacao) : '',
+        at_ni: !!d.area_terreno_nao_informada, ac_ni: !!d.area_construida_nao_informada, codigo_estudo: d.codigo_estudo || '', rvt: !!d.entrega_rvt, seguro: !!d.seguro_rc, usaLivre: !!d.escopo_livre, escopo_livre: d.escopo_livre || '', revA1: !!d.revisao_a1, valor_a1: d.valor_a1 != null ? fmtInput(d.valor_a1) : '', tramExtra: !!d.tramitacao_extra, valor_tram: d.valor_tramitacao != null ? fmtInput(d.valor_tramitacao) : '',
         etapas: (d.etapas || []).map(e => e.id), excl: JSON.parse(JSON.stringify(d.selecao || {})), cfg,
         saudacao: d.saudacao || PD.bib.textos?.carta?.saudacoes?.[0] || '', projeto: d.projeto || '', resumo_objeto: d.resumo_objeto || '', objeto: d.objeto || '',
         reunioes: d.reunioes ?? '', valor_hora: d.valor_hora != null ? fmtInput(d.valor_hora) : '',
@@ -1491,6 +1491,12 @@ function renderMontagem() {
           </div>` : ''}
         </div>`; }).join('')}
       ${ME.etapas.length ? `<div class="tools" style="justify-content:flex-end"><span class="sm">Total: <b>${brl(somaPreco)}</b></span></div>` : ''}
+      <div style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">
+        <label class="sm" style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" style="width:auto;margin:0" ${ME.usaLivre ? 'checked' : ''} onchange="ME.usaLivre=this.checked;renderMontagem()"><b>Escopo personalizado</b> <span class="mute">(opcional — para propostas atípicas, como escopo de concorrência já pronto)</span></label>
+        ${ME.usaLivre ? `<div class="f" style="margin-top:8px"><label>Texto do escopo — entra no item 4 do Word no lugar dos itens das etapas</label>
+          <textarea rows="14" oninput="ME.escopo_livre=this.value" placeholder="Cole aqui o escopo. Linha em branco separa parágrafos; linhas começando com - ou • viram itens de lista; títulos curtos (ex.: PROJETO LEGAL, 1. Levantamento, Entregas:) saem em negrito.">${esc(ME.escopo_livre || '')}</textarea></div>
+          <div class="mute sm">As etapas marcadas acima continuam valendo para prazo, valor, cronograma e investimento (numeradas 1, 2, 3…). Fora de escopo, documentos e observações seguem normais.</div>` : ''}
+      </div>
     </div></div>
     ${ME.etapas.length ? `
     <div class="panel"><div class="hd"><h2>Informações e documentos necessários</h2></div><div class="bd">
@@ -1573,6 +1579,7 @@ function dadosMontagem() {
     local: ME.cidade.trim() ? `${ME.cidade.trim()}${ME.uf.trim() ? ' / ' + ME.uf.trim().toUpperCase() : ''}` : null,
     tipo_edificacao: tp || null, area_terreno: at, area_construida: ac,
     codigo_estudo: String(ME.codigo_estudo || '').trim() || null, entrega_rvt: ME.rvt || undefined, seguro_rc: ME.seguro || undefined,
+    escopo_livre: ME.usaLivre && String(ME.escopo_livre || '').trim() ? String(ME.escopo_livre).trim() : undefined,
     revisao_a1: ME.revA1 || undefined, valor_a1: ME.revA1 && String(ME.valor_a1).trim() ? parseValor(ME.valor_a1) : undefined,
     tramitacao_extra: ME.tramExtra || undefined, valor_tramitacao: ME.tramExtra && String(ME.valor_tram).trim() ? parseValor(ME.valor_tram) : undefined, area_terreno_nao_informada: ME.at_ni || undefined, area_construida_nao_informada: ME.ac_ni || undefined, etapas,
     documentos: ME.etapas.length ? docsCalc().filter(t => !exD.includes(t)) : null,
@@ -1669,7 +1676,27 @@ const W = (() => {
     // 4. Escopo
     x += titulo(4, 'Escopo dos Serviços');
     const num = {};
-    sel.forEach((e, i) => {
+    // Escopo personalizado (pedido da Lorena, 28/12/2026): o texto colado substitui os itens das etapas.
+    // Linha em branco separa parágrafos; "-", "•", "*" ou "a)" viram itens de lista; linha curta em MAIÚSCULAS,
+    // numerada ("1.", "4.2") sem ponto final, ou terminada em ":" vira subtítulo em negrito.
+    const livre = String(d.escopo_livre || '').trim();
+    if (livre) {
+      sel.forEach((e, i) => { num[e.id] = String(i + 1); });
+      let buf = [], pend = [];
+      const solta = () => { if (pend.length) { x += lista(pend); pend = []; } if (buf.length) { x += p(buf.join(' ')); buf = []; } };
+      for (const bruta of livre.split(/\r?\n/)) {
+        const t = bruta.trim();
+        if (!t) { solta(); continue; }
+        const mB = t.match(/^(?:[-•*–·▪]|[a-z]\)|\(?[ivx]+\))\s*(.+)$/i);
+        if (mB) { if (buf.length) { x += p(buf.join(' ')); buf = []; } pend.push(mB[1]); continue; }
+        const curto = t.length <= 90 && !/[.;]$/.test(t);
+        if (curto && (/:$/.test(t) || /^\d+(\.\d+)*[.)]?\s+\S/.test(t) || (t === t.toLocaleUpperCase('pt-BR') && /[A-ZÀ-Ú]/.test(t)))) { solta(); x += negrito(t); continue; }
+        if (pend.length) { x += lista(pend); pend = []; }
+        buf.push(t);
+      }
+      solta();
+    }
+    if (!livre) sel.forEach((e, i) => {
       num[e.id] = `4.${i + 1}`;
       if (i) x += vazio();
       x += negrito(`4.${i + 1}  ${e.b.nome}`);
@@ -1793,6 +1820,7 @@ const W = (() => {
 async function gerarWord(btn) {
   const {err, dados} = dadosMontagem();
   if (!dados.cidade) err.push('cidade');
+  if (ME.usaLivre && !dados.escopo_livre) err.push('texto do escopo personalizado (ou desmarque a opção)');
   if (dados.revisao_a1 && !dados.valor_a1) err.push('valor por formato A1 (Observações gerais)');
   if (dados.tramitacao_extra && !dados.valor_tramitacao) err.push('valor da hora técnica da tramitação (Observações gerais)');
   if (dados.area_terreno == null && !dados.area_terreno_nao_informada) err.push('área do terreno (ou marque "Área não informada")');
