@@ -1129,7 +1129,7 @@ function calcHTML() {
   </div>
   <div class="row3" style="${C.metodo === 'formato' ? 'display:none' : ''}">
     <div class="f"><label>R$/m² de referência (curva)</label><div style="padding:8px 0"><b>${R.rm2Ref ? 'R$ ' + calcFmt2(R.rm2Ref) : '—'}</b> <span class="mute sm">${R.area ? `faixa usual: R$ ${calcFmt2(R.rm2Ref * 0.7)} a R$ ${calcFmt2(R.rm2Ref * 1.3)}` : 'informe a área'}</span></div></div>
-    <div class="f"><label>R$/m² usado (em branco = curva + ajuste)</label><input inputmode="decimal" value="${esc(String(C.rm2))}" placeholder="${R.rm2 ? calcFmt2(R.rm2) : ''}" onchange="CALC.rm2=this.value;calcRender()"></div>
+    <div class="f"><label>R$/m² a cobrar <span class="mute">(digite o seu valor)</span></label><div style="display:flex;gap:6px"><input inputmode="decimal" style="font-weight:600${String(C.rm2).trim() ? ';border-color:var(--acc)' : ''}" value="${esc(String(C.rm2).trim() ? C.rm2 : (R.rm2 ? calcFmt2(R.rm2) : ''))}" onfocus="this.select()" onchange="CALC.rm2=this.value;calcRender()">${String(C.rm2).trim() ? `<button class="btn" title="voltar ao valor da curva" onclick="CALC.rm2='';calcRender()">↺ curva</button>` : ''}</div></div>
     <div class="f"><label>Valor base (área × R$/m²)</label><div style="padding:8px 0"><b>${brl(R.base)}</b></div></div>
   </div>
   <div style="overflow-x:auto"><table><thead><tr><th>Etapa</th><th class="n">% da base</th><th class="n">Valor calculado</th><th class="n">Valor final (com desconto)</th><th class="n">Desconto</th><th></th></tr></thead><tbody>
@@ -1162,7 +1162,8 @@ function calcHTML() {
     </div>${vmin}
   </div></div>
   <div class="tools" style="margin-top:10px;gap:8px;flex-wrap:wrap">
-    ${C.vinculo ? `<button class="btn pri" onclick="calcAplicar()">Aplicar nas etapas da proposta</button>` : ''}
+    ${C.vinculo ? `<button class="btn pri" onclick="calcAplicar()">Aplicar nas etapas da proposta</button>`
+      : PD.rasc.length ? `<select id="calc-dest"><option value="">Aplicar em proposta em montagem…</option>${PD.rasc.map(r => `<option value="${r.id}">${esc([r.numero, (r.dados || {}).cliente].filter(Boolean).join(' · ') || 'sem cliente')}</option>`).join('')}</select><button class="btn pri" onclick="calcAplicarEm($('#calc-dest').value)">Aplicar</button>` : ''}
     <input style="width:220px" placeholder="nome do cenário (ex.: com 8% de desconto)" value="${esc(C.nome || '')}" onchange="CALC.nome=this.value">
     <button class="btn" onclick="calcSalvarCenario()">Salvar cenário</button>
   </div>
@@ -1208,6 +1209,18 @@ function calcDaMontagem() {
   document.body.appendChild(ov); calcRender();
 }
 function calcFechar() { const ov = document.querySelector('#calc-ov'); if (ov) ov.remove(); CALC_OVERLAY = false; }
+function calcAplicarEm(id) {
+  if (!id) { mostrarErro('Escolha a proposta em montagem.'); return; }
+  const R = calcConta(CALC), linhas = R.linhas;
+  abrirMontagem(id); if (!ME) return;
+  linhas.forEach(l => { if (!ME.etapas.includes(l.k)) mEtapa(l.k, true); });
+  const jt = ME.etapas.includes('E1') && ME.etapas.includes('E2') && cfgDe('E2').junto;
+  linhas.forEach(l => { const extra = l.k === 'E4' ? R.tramTot : 0;
+    if (jt && l.k === 'E2') { const c1 = cfgDe('E1'); c1.preco = fmtInput((+(parseValor(c1.preco) || 0)) + l.fin); return; }
+    cfgDe(l.k).preco = fmtInput(l.fin + extra); });
+  if (CALC.area && !ME.ac_ni && !String(ME.area_construida).trim()) ME.area_construida = CALC.area;
+  renderMontagem(); window.scrollTo(0, 0); toast('Valores aplicados nas etapas — confira e salve a proposta');
+}
 function calcAplicar() {
   const R = calcConta(CALC);
   R.linhas.forEach(l => { if (ME.etapas.includes(l.k)) cfgDe(l.k).preco = fmtInput(l.fin + (l.k === 'E4' ? R.tramTot : 0)); });
@@ -1486,7 +1499,7 @@ function renderMontagem() {
             ${k === 'E2' && ME.etapas.includes('E1') ? `<label class="sm" style="display:flex;gap:8px;margin-bottom:6px;cursor:pointer">${chk(c.junto, `onchange="mCfg('E2','junto',this.checked,true)"`)}<span>Junto com o EVTL num item só (mesmo valor e parcelas, correm em paralelo)</span></label>` : ''}
             <div class="row3"><div class="f"><label>Prazo (dias) *</label><input inputmode="numeric" value="${esc(String(c.prazo))}" oninput="mCfg('${k}','prazo',this.value)"></div>
               ${e.prazo_formato === 'com_extra' ? `<div class="f"><label>+ dias ${esc(e.prazo_extra_rotulo || '')}</label><input inputmode="numeric" value="${esc(String(c.extra))}" oninput="mCfg('${k}','extra',this.value)"></div>` : ''}
-              ${jt ? '' : `<div class="f"><label>Valor (R$) *</label><input inputmode="decimal" value="${esc(c.preco)}" oninput="mCfg('${k}','preco',this.value)" onchange="renderMontagem()" placeholder="ex.: 19.200,00"></div>`}</div>
+              ${jt ? '' : `<div class="f"><label>${k === 'E1' && ME.etapas.includes('E2') && cfgDe('E2').junto ? 'Valor do EVTL + Estudo Preliminar (R$) *' : 'Valor (R$) *'}</label><input inputmode="decimal" value="${esc(c.preco)}" oninput="mCfg('${k}','preco',this.value)" onchange="renderMontagem()" placeholder="ex.: 19.200,00"></div>`}</div>
             ${jt ? '' : `<div class="f"><label>Condições de pagamento (uma parcela por linha) *</label><textarea rows="${Math.max(2, c.parcelas.split('\n').length)}" oninput="mCfg('${k}','parcelas',this.value)">${esc(c.parcelas)}</textarea></div>`}
           </div>` : ''}
         </div>`; }).join('')}
@@ -1549,7 +1562,15 @@ function mEtapa(k, on) {
   renderMontagem();
 }
 function mAreaNI(q, on) { ME[q + '_ni'] = on; if (on) ME[q === 'at' ? 'area_terreno' : 'area_construida'] = ''; renderMontagem(); }
-function mCfg(k, campo, v, redesenha) { cfgDe(k)[campo] = v; if (redesenha) renderMontagem(); }
+function mCfg(k, campo, v, redesenha) {
+  // "Junto com o EVTL num item só": o valor do Estudo Preliminar passa a ser somado no valor do EVTL (e sai ao desmarcar)
+  if (k === 'E2' && campo === 'junto' && ME.etapas.includes('E1')) {
+    const c1 = cfgDe('E1'), c2 = cfgDe('E2'), n = x => +(parseValor(x) || 0);
+    if (v && !c2.junto && n(c2.preco) > 0) { c1.preco = fmtInput(n(c1.preco) + n(c2.preco)); c2.somado = n(c2.preco); }
+    if (!v && c2.junto && c2.somado) { c1.preco = fmtInput(Math.max(0, n(c1.preco) - c2.somado)); c2.somado = 0; }
+  }
+  cfgDe(k)[campo] = v; if (redesenha) renderMontagem();
+}
 function mItem(k, s, i, on) { const L = exclDe(k, s); const p = L.indexOf(i); if (on && p >= 0) L.splice(p, 1); if (!on && p < 0) L.push(i); }
 function mLista(tipo, v, on) { const L = exclDe('_geral', tipo); const p = L.indexOf(v); if (on && p >= 0) L.splice(p, 1); if (!on && p < 0) L.push(v); }
 
