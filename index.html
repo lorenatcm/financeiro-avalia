@@ -1047,12 +1047,19 @@ function calcCurvaAuto(etapas) {
   const B = PD.bib.etapas.etapas;
   return etapas.length && etapas.every(k => B[k] && B[k].tipo === 'estudo') ? 'evtl' : 'proj';
 }
+// O valor base (área × R$/m²) é o preço do escopo contratado: os % só dividem esse valor entre as etapas
+// e somam sempre 100%. Ao incluir ou tirar etapa, os % são redistribuídos na mesma proporção.
+function calcNormaliza(L) {
+  const tot = L.reduce((s, e) => s + (+e.pct || 0), 0); if (!L.length || !tot) return L;
+  let acum = 0; L.forEach((e, i) => { if (i < L.length - 1) { e.pct = Math.round((+e.pct || 0) / tot * 1000) / 10; acum += e.pct; } else e.pct = Math.round((100 - acum) * 10) / 10; });
+  return L;
+}
 function calcNovo(etapas, area, vinculo) {
   const ks = etapas && etapas.length ? etapas : ['E2', 'E3', 'E4', 'E6', 'E8'];
   const cv = calcCurvaAuto(ks);
   return {area: area || '', curva: cv, rm2: '', ajuste: 0, vinculo: vinculo || null, nome: '', descGeral: '', metodo: 'area', a1: '2.800,00',
     formatos: [{desc: '', tipo: 'A1', qtd: '', pct: 100}], tram: {on: false, meses: 8, horas: 4, valor: '300,00'},
-    etapas: ks.map(k => ({k, pct: CALC_PCT[cv][k] ?? 10, final: ''}))};
+    etapas: calcNormaliza(ks.map(k => ({k, pct: CALC_PCT[cv][k] ?? 10, final: ''})))};
 }
 function calcConta(C) {
   const area = calcNum(C.area), cv = CALC_CURVAS[C.curva];
@@ -1071,7 +1078,7 @@ function calcConta(C) {
   const totProp = linhas.reduce((s, l) => s + l.prop, 0), totFin = linhas.reduce((s, l) => s + l.fin, 0);
   // R$/m² comparável com a curva: só as etapas da base (EP, PB, PL, PE/Detalhamentos ou EVTL/EP no estudo)
   const pctBase = C.etapas.reduce((s, e) => s + (+e.pct || 0), 0) || 100;
-  const rm2Fin = area ? totFin / area * (100 / pctBase) : 0;
+  const rm2Fin = area ? totFin / area : 0;
   const ratio = rm2Ref ? rm2Fin / rm2Ref : 0;
   const sinal = !area || porFormato ? '' : ratio >= 0.98 ? 'ok' : ratio >= cv.piso ? 'atencao' : 'baixo';
   return {porFormato, fmts, tramTot, totGeral: totFin + tramTot, area, rm2Ref, rm2, base, linhas, totProp, totFin, descTot: totProp ? 1 - totFin / totProp : 0, rm2Fin, ratio, sinal, pctBase};
@@ -1138,11 +1145,11 @@ function calcHTML() {
       <td class="n">${brl(l.prop)}</td>
       <td class="n"><input style="width:130px;text-align:right" inputmode="decimal" value="${esc(String(l.final))}" placeholder="${calcFmt2(l.prop)}" onchange="CALC.etapas[${i}].final=this.value;calcRender()"></td>
       <td class="n" style="color:${l.desc > 0.0001 ? '#c92a2a' : 'inherit'}">${l.desc > 0.0001 ? pct(l.desc) : '—'}</td>
-      <td><button class="btn" title="tirar etapa" onclick="CALC.etapas.splice(${i},1);calcRender()">×</button></td></tr>`).join('')}
-    <tr><td><b>Total</b></td><td class="n">${R.pctBase.toLocaleString('pt-BR')} %</td><td class="n"><b>${brl(R.totProp)}</b></td><td class="n"><b>${brl(R.totFin)}</b></td><td class="n"><b>${R.descTot > 0.0001 ? pct(R.descTot) : '—'}</b></td><td></td></tr>
+      <td><button class="btn" title="tirar etapa" onclick="CALC.etapas.splice(${i},1);calcNormaliza(CALC.etapas);calcRender()">×</button></td></tr>`).join('')}
+    <tr><td><b>Total</b>${Math.abs(R.pctBase - 100) > 0.05 ? ` <span style="color:#c92a2a" class="sm">— os % devem somar 100%</span> <button class="btn" onclick="calcNormaliza(CALC.etapas);calcRender()">Ajustar para 100%</button>` : ''}</td><td class="n" style="${Math.abs(R.pctBase - 100) > 0.05 ? 'color:#c92a2a;font-weight:600' : ''}">${R.pctBase.toLocaleString('pt-BR')} %</td><td class="n"><b>${brl(R.totProp)}</b></td><td class="n"><b>${brl(R.totFin)}</b></td><td class="n"><b>${R.descTot > 0.0001 ? pct(R.descTot) : '—'}</b></td><td></td></tr>
   </tbody></table></div>
   <div class="tools" style="margin-top:8px;flex-wrap:wrap;gap:8px">
-    <select onchange="if(this.value){CALC.etapas.push({k:this.value,pct:CALC_PCT[CALC.curva][this.value]??10,final:''});calcRender()}"><option value="">+ incluir etapa…</option>${todasEt.filter(([k]) => !C.etapas.some(e => e.k === k)).map(([k, e]) => `<option value="${k}">${esc(e.nome)}</option>`).join('')}</select>
+    <select onchange="if(this.value){CALC.etapas.push({k:this.value,pct:CALC_PCT[CALC.curva][this.value]??10,final:''});calcNormaliza(CALC.etapas);calcRender()}"><option value="">+ incluir etapa…</option>${todasEt.filter(([k]) => !C.etapas.some(e => e.k === k)).map(([k, e]) => `<option value="${k}">${esc(e.nome)}</option>`).join('')}</select>
     <span class="sm">Desconto geral:</span><input style="width:70px" inputmode="decimal" value="${esc(String(C.descGeral || ''))}" placeholder="%" onchange="calcDescGeral(this.value)">
     <button class="btn" onclick="CALC.etapas.forEach(e=>e.final='');CALC.descGeral='';calcRender()">Limpar descontos</button>
   </div>
@@ -1178,7 +1185,7 @@ function calcHTML() {
       <td><button class="btn" onclick="calcAbrirCenario(${i})">Abrir</button> <button class="btn" onclick="calcApagarCenario(${i})">×</button></td></tr>`; }).join('')}
   </tbody></table></div>` : ''}`;
 }
-function calcCurva(c) { CALC.curva = c; CALC.rm2 = ''; CALC.etapas.forEach(e => { e.pct = CALC_PCT[c][e.k] ?? e.pct; }); calcRender(); }
+function calcCurva(c) { CALC.curva = c; CALC.rm2 = ''; CALC.etapas.forEach(e => { e.pct = CALC_PCT[c][e.k] ?? e.pct; }); calcNormaliza(CALC.etapas); calcRender(); }
 function calcDescGeral(v) { const p = calcNum(v); CALC.descGeral = v; const R = calcConta({...CALC, etapas: CALC.etapas.map(e => ({...e, final: ''}))});
   CALC.etapas.forEach((e, i) => { e.final = p ? fmtInput(Math.round(R.linhas[i].prop * (1 - p / 100) / 100) * 100) : ''; }); calcRender(); }
 function calcCenarios() { try { return JSON.parse(localStorage.getItem(CALC_LS) || '[]'); } catch (e) { return []; } }
@@ -1200,7 +1207,7 @@ function calcDaMontagem() {
   const area = ME.ac_ni ? '' : ME.area_construida;
   const ks = ME.etapas.filter(k => !juntoAtivo(k));
   CALC = calcNovo(ks, area, {nome: [ME.numero, ME.cliente].filter(Boolean).join(' · '), vmin: String(ME.valor_minimo).trim() ? calcNum(ME.valor_minimo) : null});
-  if (ME.etapas.includes('E2') && juntoAtivo('E2')) { const e1 = CALC.etapas.find(e => e.k === 'E1'); if (e1) e1.pct += CALC_PCT[CALC.curva].E2 || 0; }  // EVTL + EP num item só
+  if (ME.etapas.includes('E2') && juntoAtivo('E2')) { const e1 = CALC.etapas.find(e => e.k === 'E1'); if (e1) e1.pct += CALC_PCT[CALC.curva].E2 || 0; calcNormaliza(CALC.etapas); }  // EVTL + EP num item só
   ks.forEach((k, i) => { const v = String(cfgDe(k).preco).trim(); if (v) CALC.etapas[i].final = v; });
   CALC_OVERLAY = true;
   const ov = document.createElement('div'); ov.id = 'calc-ov';
