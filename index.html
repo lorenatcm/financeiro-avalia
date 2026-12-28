@@ -1543,10 +1543,12 @@ function renderMontagem() {
       <div class="mute sm" style="margin-top:8px">Entram sempre: área superior a 10% da informada vira nova proposta; com o Executivo marcado, limite de 3 revisões por prancha.</div>
     </div></div>
     <div class="panel"><div class="hd"><h2>Depois de enviar ao cliente</h2></div><div class="bd">
-      <p class="sm mute" style="margin-top:0">Para a lista de propostas (não vão no Word). Quando você salvar o PDF em PROPOSTAS no OneDrive com o número ${esc(ME.numero)} no nome, ela é registrada sozinha em até 1 hora, com a data do PDF. Ou registre agora pelo botão.</p>
+      <p class="sm mute" style="margin-top:0">Para a lista de propostas (não vão no Word). Quando você salvar o PDF em PROPOSTAS no OneDrive com o número ${esc(ME.numero)} no nome, ela é registrada sozinha em até 1 hora, com a data do PDF. Ou registre agora pelo botão.<br><b>Se você mudou valores no Word:</b> antes de salvar o PDF, escolha o arquivo final abaixo para o painel pegar os valores dele.</p>
       <div class="row3"><div class="f"><label>Valor mínimo (R$)</label><input id="m_vmin" inputmode="decimal" value="${esc(ME.valor_minimo)}" placeholder="${somaPreco ? 'em branco: ' + brl(vminPadrao(somaPreco)) : 'em branco: total − 10%'}"></div>
         <div class="f"><label>Indicação</label><input id="m_ind" value="${esc(ME.indicacao)}" placeholder="opcional"></div>
         <div class="f"><label>Produto (na lista)</label><input id="m_prod" value="${esc(ME.produto)}" placeholder="${esc((ME.projeto.trim().split('\n').pop() || '').trim())}"></div></div>
+      <div class="f" style="margin-top:4px"><label>Arquivo final editado (Word ou PDF) — o painel lê a tabela de investimento e acerta os valores antes de registrar</label>
+        <input type="file" accept=".docx,.pdf" onchange="lerArquivoFinal(this)" style="padding:6px"></div>${arqFinalHTML()}
       <div class="tools" style="justify-content:flex-end;align-items:flex-end"><div class="f" style="max-width:170px;margin:0"><label>Data de envio</label><input id="m_envio" type="date" value="${esc(ME.envio)}" max="${hoje()}"></div>
         <button class="btn" onclick="registrarEnviada(this)">Registrar como enviada</button></div>
     </div></div>` : ''}
@@ -1842,7 +1844,7 @@ const W = (() => {
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
     return nome;
   }
-  return {baixar, corpo};
+  return {baixar, corpo, lib};
 })();
 
 async function gerarWord(btn) {
@@ -1866,6 +1868,56 @@ async function gerarWord(btn) {
   try { const nome = await W.baixar(dados, ME.numero); toast(`Word baixado: ${nome} (pasta Downloads)`); }
   catch (e) { mostrarErro('O Word não saiu: ' + (e.message || e)); window.scrollTo(0, 0); }
   finally { if (btn) { btn.disabled = false; btn.textContent = t; } }
+}
+// Valores do arquivo final (pedido da Lorena, 28/12/2026): lê a tabela "Item | Descrição | Preço | Prazo" do Word
+// (ou do PDF) que ela editou e salvou, no próprio navegador, e leva os preços para as etapas antes de registrar.
+let ARQ_FINAL = null;
+async function lerArquivoFinal(inp) {
+  const f = inp.files && inp.files[0]; if (!f) return;
+  try {
+    let linhas = [];
+    const brlNum = t => +(String(t).replace(/[^\d,]/g, '').replace(',', '.')) || 0;
+    if (/\.docx$/i.test(f.name)) {
+      await W.lib(); const zip = await JSZip.loadAsync(await f.arrayBuffer());
+      const xml = new DOMParser().parseFromString(await zip.file('word/document.xml').async('string'), 'application/xml');
+      const NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main', txt = el => [...el.getElementsByTagNameNS(NS, 't')].map(t => t.textContent).join('').trim();
+      const tbl = [...xml.getElementsByTagNameNS(NS, 'tbl')].find(t => { const r = t.getElementsByTagNameNS(NS, 'tr')[0]; return r && /Preço/i.test(txt(r)) && /Item/i.test(txt(r)); });
+      if (!tbl) throw new Error('não achei a tabela de investimento (Item | Descrição | Preço | Prazo)');
+      linhas = [...tbl.getElementsByTagNameNS(NS, 'tr')].slice(1).map(r => [...r.getElementsByTagNameNS(NS, 'tc')].map(txt));
+    } else if (/\.pdf$/i.test(f.name)) {
+      if (!window.pdfjsLib) await new Promise((ok, er) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js'; sc.onload = ok; sc.onerror = () => er(new Error('não consegui carregar o leitor de PDF')); document.head.appendChild(sc); });
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+      const pdf = await pdfjsLib.getDocument({data: await f.arrayBuffer()}).promise; let texto = '';
+      for (let i = 1; i <= pdf.numPages; i++) { const pg = await pdf.getPage(i); const c = await pg.getTextContent(); let y = null;
+        for (const it of c.items) { const yy = Math.round(it.transform[5]); texto += (y !== null && Math.abs(yy - y) > 3 ? '\n' : ' ') + it.str; y = yy; } texto += '\n'; }
+      const ini = texto.search(/Investimento e Condi/i), fim = texto.search(/Condições de pagamento/i);
+      if (ini < 0) throw new Error('não achei o capítulo de investimento no PDF');
+      linhas = texto.slice(ini, fim > ini ? fim : undefined).split('\n').filter(l => /R\$\s*[\d.]+,\d{2}/.test(l)).map(l => {
+        const m = l.match(/^\s*(TOTAL|[\d.]+(?:\s*e\s*[\d.]+)?)\s+(.*?)\s*(R\$\s*[\d.]+,\d{2})\s*(.*)$/i); return m ? [m[1], m[2], m[3], m[4]] : ['', l, (l.match(/R\$\s*[\d.]+,\d{2}/) || [''])[0], '']; });
+    } else throw new Error('use o arquivo .docx ou .pdf da proposta');
+    const tot = linhas.find(l => /^TOTAL$/i.test((l[0] || '').trim()));
+    const itens = linhas.filter(l => l !== tot && brlNum(l[2]) > 0).map(l => ({item: l[0], desc: l[1], valor: brlNum(l[2]), prazo: l[3]}));
+    const ks = ME.etapas.filter(k => !juntoAtivo(k));
+    ARQ_FINAL = {nome: f.name, itens, total: tot ? brlNum(tot[2]) : itens.reduce((s, i) => s + i.valor, 0), ks, casa: itens.length === ks.length};
+    renderMontagem(); setTimeout(() => { const el = $('#arq-final'); if (el) el.scrollIntoView({block: 'center'}); }, 50);
+  } catch (e) { mostrarErro('Não consegui ler o arquivo: ' + (e.message || e)); }
+}
+function arqFinalHTML() {
+  if (!ARQ_FINAL) return '';
+  const A = ARQ_FINAL, B = PD.bib.etapas.etapas, n = x => +(parseValor(x) || 0);
+  const linhas = A.itens.map((it, i) => { const k = A.ks[i]; const atual = k ? n(cfgDe(k).preco) : 0;
+    return `<tr><td>${esc(it.item)} ${esc(it.desc)}</td><td>${k ? esc(B[k].nome) : '<span style="color:#c92a2a">sem etapa</span>'}</td><td class="n">${brl(atual)}</td><td class="n"><b>${brl(it.valor)}</b></td><td class="n" style="color:${Math.abs(atual - it.valor) > 0.5 ? '#c92a2a' : '#2b8a3e'}">${Math.abs(atual - it.valor) > 0.5 ? 'diferente' : 'igual'}</td></tr>`; }).join('');
+  return `<div id="arq-final" style="margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:10px">
+    <div class="sm"><b>${esc(A.nome)}</b> — total no arquivo: <b>${brl(A.total)}</b> · no painel: <b>${brl(ME.etapas.filter(k => !juntoAtivo(k)).reduce((s, k) => s + n(cfgDe(k).preco), 0))}</b></div>
+    <div style="overflow-x:auto"><table><thead><tr><th>No arquivo</th><th>Etapa no painel</th><th class="n">Painel</th><th class="n">Arquivo</th><th class="n"></th></tr></thead><tbody>${linhas}</tbody></table></div>
+    ${A.casa ? `<div class="tools" style="justify-content:flex-end;gap:8px"><button class="btn" onclick="ARQ_FINAL=null;renderMontagem()">Descartar</button><button class="btn pri" onclick="usarArquivoFinal(this)">Usar os valores do arquivo e salvar</button></div>`
+      : `<div class="note" style="color:#c92a2a">O arquivo tem ${A.itens.length} linha(s) de preço e o painel tem ${A.ks.length} etapa(s) com valor. Ajuste as etapas marcadas para bater com o arquivo e leia de novo.</div>`}</div>`;
+}
+async function usarArquivoFinal(btn) {
+  const A = ARQ_FINAL; if (!A || !A.casa) return;
+  A.itens.forEach((it, i) => { cfgDe(A.ks[i]).preco = fmtInput(it.valor); });
+  ARQ_FINAL = null;
+  if (await salvarMontagem(btn, true)) { toast('Valores do arquivo final salvos na proposta'); renderMontagem(); }
 }
 async function registrarEnviada(btn) {
   if (!ME.envio) { mostrarErro('Informe a data de envio.'); return; }
